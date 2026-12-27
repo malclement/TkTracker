@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.3.3] - 2026-12-27
+
+Ad-hoc signed (not notarized): see the release notes to open it the first time.
+
+- Pricing: Claude Opus 5.6 ($4 / $20 per MTok, cache reads $0.20, fast mode 2×) and Sonnet 5.6 ($2 / $10, cache reads $0.10) are priced.
+- Pricing: GPT-6.3 Astra and GPT-6.2 Astra ($8 / $40), GPT-6.2 Sol and GPT-6.1 Sol ($2 / $10), GPT-6.1 Terra ($1 / $5), GPT-6.2 Cyber ($40 / $200) and GPT-6 Cyber ($20 / $100) are priced, including long-context rates, and fast mode where OpenAI lists it.
+- Fix GPT-5.6 Sol pricing after its promotion: $5 / $30 (cache reads $0.50) from November 22, 2026. Earlier usage keeps the promotional $4 / $20.
+- Fix GPT-5.5 fast mode: 2.5× the standard rate, not 2×.
+- Existing history is repriced without a re-scan. Rates checked 2026-12-27.
+
 ## [2.3.2] - 2026-11-16
 
 Ad-hoc signed (not notarized): see the release notes to open it the first time.
