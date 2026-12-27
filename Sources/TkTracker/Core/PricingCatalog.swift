@@ -228,7 +228,8 @@ final class PricingCatalog: @unchecked Sendable {
     }
 
     var updated: String { document.updated ?? "unknown" }
-    var knownModels: [String] { document.rules.flatMap { $0.ids ?? [] }.sorted() }
+    /// Unique: an id has one rule per validity period when its price changed.
+    var knownModels: [String] { Set(document.rules.flatMap { $0.ids ?? [] }).sorted() }
 
     func reviewNotice(at now: Date = Date()) -> String? {
         let day = String(ISO8601DateFormatter().string(from: now).prefix(10))

@@ -1,11 +1,91 @@
 {
   "schema": 2,
-  "updated": "2026-11-16",
+  "updated": "2026-12-27",
   "note": "USD per million tokens. Exact canonical IDs and explicit cache rates. Unknown service tiers use standard estimates; unsupported observed fast modes remain unpriced.",
   "webSearchPer1000": 10,
   "contextWindows": [],
   "defaultContextWindow": 200000,
   "rules": [
+    {
+      "match": [],
+      "ids": [
+        "gpt-6.3-astra",
+        "gpt-6.2-astra"
+      ],
+      "vendor": "openai",
+      "input": 8,
+      "output": 40,
+      "cacheRead": 0.4,
+      "cacheWrite5m": 10,
+      "cacheWrite1h": 10,
+      "contextWindow": 1050000,
+      "sourceURL": "https://developers.openai.com/api/docs/pricing",
+      "longContextThreshold": 272000,
+      "fastMultiplier": 2
+    },
+    {
+      "match": [],
+      "ids": [
+        "gpt-6.2-sol",
+        "gpt-6.1-sol"
+      ],
+      "vendor": "openai",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.1,
+      "cacheWrite5m": 2.5,
+      "cacheWrite1h": 2.5,
+      "contextWindow": 1050000,
+      "sourceURL": "https://developers.openai.com/api/docs/pricing",
+      "longContextThreshold": 272000,
+      "fastMultiplier": 2
+    },
+    {
+      "match": [],
+      "ids": [
+        "gpt-6.1-terra"
+      ],
+      "vendor": "openai",
+      "input": 1,
+      "output": 5,
+      "cacheRead": 0.05,
+      "cacheWrite5m": 1.25,
+      "cacheWrite1h": 1.25,
+      "contextWindow": 1050000,
+      "sourceURL": "https://developers.openai.com/api/docs/pricing",
+      "longContextThreshold": 272000,
+      "fastMultiplier": 2
+    },
+    {
+      "match": [],
+      "ids": [
+        "gpt-6.2-cyber"
+      ],
+      "vendor": "openai",
+      "input": 40,
+      "output": 200,
+      "cacheRead": 2,
+      "cacheWrite5m": 50,
+      "cacheWrite1h": 50,
+      "contextWindow": 1050000,
+      "sourceURL": "https://developers.openai.com/api/docs/pricing",
+      "longContextThreshold": 272000
+    },
+    {
+      "match": [],
+      "ids": [
+        "gpt-6-cyber"
+      ],
+      "vendor": "openai",
+      "input": 20,
+      "output": 100,
+      "cacheRead": 2,
+      "cacheWrite5m": 25,
+      "cacheWrite1h": 25,
+      "contextWindow": 1050000,
+      "sourceURL": "https://developers.openai.com/api/docs/pricing",
+      "longContextThreshold": 272000
+    },
     {
       "match": [],
       "ids": [
@@ -69,7 +149,24 @@
       "sourceURL": "https://developers.openai.com/api/docs/pricing",
       "longContextThreshold": 272000,
       "fastMultiplier": 2,
-      "reviewAfter": "2026-11-21"
+      "validUntil": "2026-11-22"
+    },
+    {
+      "match": [],
+      "ids": [
+        "gpt-5.6-sol"
+      ],
+      "vendor": "openai",
+      "input": 5,
+      "output": 30,
+      "cacheRead": 0.5,
+      "cacheWrite5m": 6.25,
+      "cacheWrite1h": 6.25,
+      "contextWindow": 1050000,
+      "sourceURL": "https://developers.openai.com/api/docs/pricing",
+      "longContextThreshold": 272000,
+      "fastMultiplier": 2,
+      "validFrom": "2026-11-22"
     },
     {
       "match": [],
@@ -131,7 +228,7 @@
       "contextWindow": 1050000,
       "sourceURL": "https://developers.openai.com/api/docs/pricing",
       "longContextThreshold": 272000,
-      "fastMultiplier": 2
+      "fastMultiplier": 2.5
     },
     {
       "match": [],
@@ -339,6 +436,35 @@
       "cacheWrite1h": 0,
       "contextWindow": 272000,
       "sourceURL": "https://developers.openai.com/api/docs/pricing"
+    },
+    {
+      "match": [],
+      "ids": [
+        "claude-opus-5-6"
+      ],
+      "vendor": "anthropic",
+      "input": 4,
+      "output": 20,
+      "cacheRead": 0.2,
+      "cacheWrite5m": 5,
+      "cacheWrite1h": 8,
+      "contextWindow": 1000000,
+      "sourceURL": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "fastMultiplier": 2
+    },
+    {
+      "match": [],
+      "ids": [
+        "claude-sonnet-5-6"
+      ],
+      "vendor": "anthropic",
+      "input": 2,
+      "output": 10,
+      "cacheRead": 0.1,
+      "cacheWrite5m": 2.5,
+      "cacheWrite1h": 4,
+      "contextWindow": 1000000,
+      "sourceURL": "https://platform.claude.com/docs/en/about-claude/pricing"
     },
     {
       "match": [],

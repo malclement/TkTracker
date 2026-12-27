@@ -34,7 +34,7 @@ struct ProductionTests {
         #expect(c.pricing(for: "gpt-5.6-sol") == nil)
         let catalog = PricingCatalog(document: PricingCatalog.builtIn, overrides: [:])
         #expect(catalog.pricing(for: "gpt-6-astra")?.input == 10)
-        #expect(catalog.pricing(for: "gpt-5.6")?.output == 20)
+        #expect(catalog.pricing(for: "gpt-5.6")?.output == 30)
         #expect(catalog.pricing(for: "gpt-5.6-terra")?.cacheWrite5m == 2.5)
         #expect(catalog.pricing(for: "gpt-5.6-luna")?.output == 1.2)
         #expect(catalog.pricing(for: "claude-sonnet-5")?.input == 2)
@@ -90,6 +90,59 @@ struct ProductionTests {
         // A 100K–272K prompt must not hit OpenAI's band, nor Haiku's premium leak to it.
         #expect(c.pricing(for: "gpt-6-astra", context: PricingContext(promptTokens: 150_000))?.input == 10)
     }
+    @Test func december2026Rates() throws {
+        let c = PricingCatalog(document: PricingCatalog.builtIn, overrides: [:])
+        // (id, input, output, cacheRead, cacheWrite5m, cacheWrite1h, has fast mode)
+        let expected: [(String, Double, Double, Double, Double, Double, Bool)] = [
+            ("claude-opus-5-6[1m]", 4, 20, 0.2, 5, 8, true),
+            ("claude-sonnet-5-6", 2, 10, 0.1, 2.5, 4, false),
+            ("gpt-6.3-astra", 8, 40, 0.4, 10, 10, true),
+            ("gpt-6.2-astra", 8, 40, 0.4, 10, 10, true),
+            ("gpt-6.2-sol", 2, 10, 0.1, 2.5, 2.5, true),
+            ("gpt-6.1-sol", 2, 10, 0.1, 2.5, 2.5, true),
+            ("gpt-6.1-terra", 1, 5, 0.05, 1.25, 1.25, true),
+            ("gpt-6.2-cyber", 40, 200, 2, 50, 50, false),
+            ("gpt-6-cyber", 20, 100, 2, 25, 25, false),
+        ]
+        for (id, input, output, read, write5m, write1h, hasFast) in expected {
+            let p = try #require(c.pricing(for: id), "\(id)")
+            #expect(p.input == input, "\(id)"); #expect(p.output == output, "\(id)")
+            #expect(p.cacheRead == read, "\(id)")
+            #expect(p.cacheWrite5m == write5m, "\(id)"); #expect(p.cacheWrite1h == write1h, "\(id)")
+            let fast = c.pricing(for: id, context: PricingContext(tier: .fast))
+            #expect(fast?.input == (hasFast ? input * 2 : nil), "\(id)")
+            // OpenAI charges 2x input / 1.5x output above 272K; Claude stays flat.
+            let long = try #require(c.pricing(for: id, context: PricingContext(promptTokens: 272_001)))
+            let isOpenAI = id.hasPrefix("gpt-")
+            #expect(long.input == (isOpenAI ? input * 2 : input), "\(id)")
+            #expect(long.output == (isOpenAI ? output * 1.5 : output), "\(id)")
+            #expect(c.contextWindow(for: id) == (isOpenAI ? 1_050_000 : 1_000_000), "\(id)")
+        }
+        #expect(ModelIdentity.displayName("gpt-6.3-astra") == "GPT-6.3 Astra")
+        #expect(ModelIdentity.displayName("claude-opus-5-6") == "Opus 5.6")
+    }
+    @Test func gpt56SolPromotionEndsAfterNovember21() throws {
+        let c = PricingCatalog(document: PricingCatalog.builtIn, overrides: [:])
+        let parse = ISO8601DateFormatter()
+        let lastPromo = try #require(parse.date(from: "2026-11-21T23:59:59Z"))
+        let firstStandard = try #require(parse.date(from: "2026-11-22T00:00:00Z"))
+        let promo = try #require(c.pricing(for: "gpt-5.6-sol", context: PricingContext(date: lastPromo)))
+        #expect(promo.input == 4); #expect(promo.output == 20)
+        #expect(promo.cacheRead == 0.4); #expect(promo.cacheWrite5m == 5)
+        let standard = try #require(c.pricing(for: "gpt-5.6-sol", context: PricingContext(date: firstStandard)))
+        #expect(standard.input == 5); #expect(standard.output == 30)
+        #expect(standard.cacheRead == 0.5); #expect(standard.cacheWrite5m == 6.25)
+        let fast = try #require(c.pricing(for: "gpt-5.6-sol", context: PricingContext(date: firstStandard, tier: .fast)))
+        #expect(fast.input == 10); #expect(fast.output == 60)
+        // Two rules, one entry in the model picker, and no lingering review notice.
+        #expect(c.knownModels.count == Set(c.knownModels).count)
+        #expect(c.reviewNotice(at: firstStandard) == nil)
+    }
+    @Test func gpt55FastModeIsTwoAndAHalfTimes() throws {
+        let c = PricingCatalog(document: PricingCatalog.builtIn, overrides: [:])
+        let fast = try #require(c.pricing(for: "gpt-5.5", context: PricingContext(tier: .fast)))
+        #expect(fast.input == 12.5); #expect(fast.output == 75); #expect(fast.cacheRead == 1.25)
+    }
     @Test func overridesAreIsolatedValidatedAndDurable() throws {
         let url = try scratch().appendingPathComponent("rates.json")
         let c = PricingCatalog(document: PricingCatalog.builtIn, overrides: [:], overridesURL: url)
@@ -108,7 +161,7 @@ struct ProductionTests {
         c.setOverride(PricingOverride(input: 900, output: 900), forShortName: "gpt-5.6-sol")
         #expect(c.lastError != nil)
         #expect(c.overrideCount == 0)
-        #expect(c.pricing(for: "gpt-5.6-sol")?.input == 4)
+        #expect(c.pricing(for: "gpt-5.6-sol")?.input == 5)
     }
     @Test func exactDatesWorkAcrossHalfHourTimezones() {
         var calendar = Calendar(identifier: .gregorian)
