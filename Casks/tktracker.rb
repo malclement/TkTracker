@@ -16,8 +16,8 @@
 # catch a substitution either. `:no_check` is only defensible for a
 # `version :latest` cask where no stable digest exists.
 cask "tktracker" do
-  version "2.3.2"
-  sha256 "a17d5cda578033d06cbe3ed4aa0abcc0ef6b833e34ad9a43b6cb75c63a3977c3"
+  version "2.3.3"
+  sha256 "0014b0ae66768aaf04b286c5a3df0d9895094c169c8b3973fb1cad7f1a4013a3"
 
   url "https://github.com/malclement/TkTracker/releases/download/v#{version}/TkTracker-#{version}.zip"
   name "TkTracker"
