@@ -211,6 +211,8 @@ def animation(group, raw, centre):
         return 17
     if group == "BakerySteam":
         return 18
+    if group == "BakeryGlowHearth" and z > -1.18:
+        return 19  # Flames in front of the fixed oven backing
     return 0
 
 

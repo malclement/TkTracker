@@ -65,9 +65,9 @@ float3 animateProp(device const Quad *faces, uint index, float3 p, float time) {
         case 2: // Sleeping cat. Anchor the body to the seat.
             p.y += max(0.0,p.y-0.541)*sin(time*2.15)*0.047;
             break;
-        case 3: {
+        case 3: case 19: {
             float heat = 0.16*sin(time*6.1+13.0*c.x)+0.085*sin(time*9.4-22.0*c.x);
-            p.y += (p.y-0.34)*heat;
+            p.y += (p.y-(kind==19 ? 1.043 : 0.34))*heat;
             break;
         }
         case 4: {
@@ -105,6 +105,29 @@ float3 animateProp(device const Quad *faces, uint index, float3 p, float time) {
             float phase = fract(time*0.38 + (c.y-0.7)/0.22);
             float3 at = float3(c.x+0.027*sin(6.28*phase),0.70+0.24*phase,c.z);
             p = at+(p-c)*sin(pi*phase);
+            break;
+        }
+        case 15: // The shoal stays together. The same displacement applies to every fin.
+            p.x += 0.187*sin(time*0.68);
+            p.y += 0.038*sin(time*1.41);
+            break;
+        case 16: { // Keep the bubbles in the tank as they appear and burst.
+            float t=fract(time*0.63+17.0*c.x+4.0*c.y);
+            p=c+(p-c)*smoothstep(0.0,0.14,t)*(1.0-smoothstep(0.82,1.0,t));
+            p.xy+=float2(0.012*sin(t*7.0+c.x),0.28*t);
+            break;
+        }
+        case 17: { // The two solar arrays share the satellite's central pivot.
+            float a=0.084*sin(time*0.51);
+            float2 center=float2(1.01,2.095), v=p.xy-center;
+            p.xy=center+float2(v.x*cos(a)-v.y*sin(a),v.x*sin(a)+v.y*cos(a));
+            p.xy+=float2(0.32*sin(time*0.32),0.061*sin(time*0.65));
+            break;
+        }
+        case 18: { // Hot loaf on the bakery counter.
+            float t=fract((c.y-1.319)/0.28+time*0.53);
+            float3 at=float3(c.x+0.034*sin(6.28*t),1.319+0.28*t,c.z);
+            p=at+(p-c)*sin(pi*t);
             break;
         }
     }
@@ -299,6 +322,17 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
         rough += micro*0.031;
     }
     float3 direct = brdf(n,eye,sun,base,metal,rough,0.012) * f.sunColor.rgb * directSun;
+    // A projected ripple pattern on sunlit surfaces behind the reef window.
+    // Stationary in light space when animation is paused. The actual shadow
+    // test masks it at silhouettes and under desks.
+    if (f.vertical.w>0 && !scenery && (v.flags & 256)==0 && p.y < 2.71*f.room.y) {
+        float2 uv=toLight(p,f).xy*f.room.z*7.1;
+        float t=f.room.x;
+        float wave=sin(uv.x+0.62*sin(uv.y+t*0.76)+t*0.42)
+                  +0.77*sin(uv.y+0.91*cos(uv.x*0.73-t*0.53));
+        float ribbon=1.0-smoothstep(0.025,0.23+fwidth(wave),abs(wave));
+        direct*=1.0+ribbon*float3(0.13,0.35,0.48)*(actor ? 0.22 : 1.0);
+    }
     float3 front = normalize(float3(0.78,1.15,0.97));
     float3 fill = brdf(n,eye,front,base,metal,rough,0.22)*f.sky.rgb;
     direct += fill * (actor ? 2.3 : 0.93) * contact;
@@ -307,7 +341,8 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     float3 indirect = base * (1.0-metal) * (irradiance*visibility * (actor ? 1.0 : 0.83) + bounce * f.controls.x * 1.3);
     float3 emission=base*strength;
     if (family==14) emission *= 2.8 * f.ground.w;
-    if (((v.flags >> 3) & 31) == 3) emission *= 1.0+0.095*sin(f.room.x*6.1)+0.045*sin(f.room.x*12.7);
+    uint motion = (v.flags >> 3) & 31;
+    if (motion==3 || motion==19) emission *= 1.0+0.095*sin(f.room.x*6.1)+0.045*sin(f.room.x*12.7);
     if (family==15) emission *= 1.75;
     float complexity=0;
     for (int i=0;i<int(f.config.z);++i) {
