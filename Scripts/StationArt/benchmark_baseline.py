@@ -114,6 +114,10 @@ def prepare(original, temp):
     # 2.4.0 always assigns the scene's original room. Disable the override
     # rather than changing the old layout or accepting a misleading --room.
     bench = replace(bench, "let rooms = StationAsset.rooms", "let rooms = [StationAsset]()")
+    bench = replace(bench, r"let sizes = StationRoomSize.allCases.map(\.rawValue)", 'let sizes = ["standard"]')
+    bench = replace(bench, "var layout = scene(name,", "let layout = scene(name,")
+    bench = replace(bench, "            if let size = StationRoomSize(rawValue: options.size) { layout.resize(size) }\n", "")
+    bench = replace(bench, "size: layout.roomSize.rawValue", 'size: "standard"')
     bench = replace(bench, "var layout = StationLayout(", "let layout = StationLayout(")
     bench = replace(bench, "        if let room { layout.theme = room }\n", "")
     bench = replace(bench, 'world.effectiveQuality?.rawValue ?? "RealityKit"', '"2.4.0"')

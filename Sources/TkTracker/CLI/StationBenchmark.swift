@@ -14,9 +14,11 @@ enum StationBenchmark {
     private static let scenes = ["team", "live", "pan", "hall", "glass", "archive", "solo"]
     private static let qualities = ["high", "automatic", "performance", "ultra", "cinematic"]
     private static let rooms = StationAsset.rooms
+    private static let sizes = StationRoomSize.allCases.map(\.rawValue)
     private static var usage: String {
         "--workshops-benchmark [--scene all|\(scenes.joined(separator: "|"))] " +
         (rooms.isEmpty ? "" : "[--room \(rooms.map(\.rawValue).joined(separator: "|"))] ") +
+        (sizes.count > 1 ? "[--size automatic|compact|standard|spacious] " : "") +
         "[--quality \(qualities.joined(separator: "|"))] [--frames 195] [--width 1440] [--height 1080]"
     }
 
@@ -24,13 +26,14 @@ enum StationBenchmark {
         let names: [String]
         let quality: String
         let room: StationAsset?
+        let size: String
         let frames, width, height: Int
 
         @MainActor init?(_ args: [String]) {
             var values: [String: String] = [:]
             var it = args.makeIterator()
             while let flag = it.next() {
-                guard ["--scene", "--room", "--quality", "--frames", "--width", "--height"].contains(flag),
+                guard ["--scene", "--size", "--room", "--quality", "--frames", "--width", "--height"].contains(flag),
                       let value = it.next(), values.updateValue(value, forKey: flag) == nil else { return nil }
             }
             if let value = values["--room"] {
@@ -40,6 +43,8 @@ enum StationBenchmark {
             // --room alone compares a single active desk. An explicit scene
             // keeps its original roster and movement in the chosen room.
             let scene = values["--scene"] ?? (room == nil ? "all" : "solo")
+            size = values["--size"] ?? "standard"
+            guard sizes.contains(size) else { return nil }
             quality = values["--quality"] ?? qualities[0]
             guard scene == "all" || scenes.contains(scene), qualities.contains(quality),
                   let count = Int(values["--frames"] ?? "195"), (1...1800).contains(count),
@@ -71,7 +76,7 @@ enum StationBenchmark {
     }
 
     private struct Result: Encodable {
-        let scene, room, effectiveQuality: String
+        let scene, room, size, effectiveQuality: String
         let seats, sampledPeakMetalBytes: Int
         let mainThreadCPUMs, submissionWallMs, gpuMs, frameWallMs: Distribution?
     }
@@ -119,7 +124,8 @@ enum StationBenchmark {
             // Reset the visitor's route and all temporal history for each camera.
             let world = try StationWorld(kit: kit)
             try configure(world, quality: options.quality)
-            let layout = scene(name, room: options.room)
+            var layout = scene(name, room: options.room)
+            if let size = StationRoomSize(rawValue: options.size) { layout.resize(size) }
             results.append(try await measure(name, layout: layout, frames: options.frames, world: world, output: output))
         }
         return Report(gpu: device.name, osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
@@ -191,7 +197,7 @@ enum StationBenchmark {
             if let ms = timestamp.withLock({ $0 }), ms.isFinite, ms > 0 { gpu.append(ms) }
             peak = max(peak, output.device.currentAllocatedSize)
         }
-        return Result(scene: name, room: layout.theme.rawValue,
+        return Result(scene: name, room: layout.theme.rawValue, size: layout.roomSize.rawValue,
                       effectiveQuality: world.effectiveQuality?.rawValue ?? "RealityKit",
                       seats: layout.seats.count, sampledPeakMetalBytes: peak,
                       mainThreadCPUMs: Distribution(cpu), submissionWallMs: Distribution(submission),

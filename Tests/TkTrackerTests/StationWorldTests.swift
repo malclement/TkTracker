@@ -91,6 +91,45 @@ struct StationWorldTests {
         }
     }
 
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+    func decorationAndMotionSettingsReachTheRenderedFrame() async throws {
+        let kit = try await StationKit.live.value
+        let library = try #require(kit.metal)
+        let world = try StationWorld(kit: kit)
+        let image = try target(on: library.device)
+        var agent = try #require(WorkshopDemo.agents(step: 0, now: .distantPast).first)
+        agent.state = .working
+        var layout = StationLayout(projects: [], path: nil, page: 0, preview: [agent])
+        world.settings.quality = .high
+        for room in StationAsset.rooms {
+            layout.theme = room
+            layout.resize(.standard)
+            world.arrange(layout, seconds: 0, reducedMotion: false)
+            world.aim(StationCamera(layout: layout, size: CGSize(width: image.width, height: image.height)))
+            world.settings.decorMotion = true
+            let active = try await pixels(world, into: image, time: 4.7, reduced: false)
+            world.settings.decorMotion = false
+            let frozen = try await pixels(world, into: image, time: 4.7, reduced: false)
+            #expect(active != frozen, "Missing decoration animation in \(room)")
+        }
+
+        layout.theme = .loft
+        layout.resize(.spacious)
+        world.settings.decorMotion = true
+        func render(_ side: StationAsset, at time: Double) async throws -> [UInt32] {
+            layout.sideOverride = side
+            world.arrange(layout, seconds: time, reducedMotion: true)
+            world.aim(StationCamera(layout: layout, size: CGSize(width: image.width, height: image.height)))
+            return try await pixels(world, into: image, time: time, reduced: true)
+        }
+        let lounge = try await render(.annex, at: 1)
+        let still = try await render(.annex, at: 3)
+        let terrace = try await render(.terrace, at: 3)
+        #expect(lounge == still)
+        #expect(zip(lounge, terrace).filter(!=).count > 5_000)
+        #expect(!world.hasMotion)
+    }
+
     @Test func rendersMovingPeopleAndStopsAtRest() async throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
         let world = try StationWorld(kit: await StationKit.shared.value)
