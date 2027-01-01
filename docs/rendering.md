@@ -121,7 +121,7 @@ assets. That path preserves agent animation and camera navigation with
 simpler lighting and static décor. If 3D is unavailable, Now and Activity
 remain usable. Hardware faults and older Macs were not physically tested.
 
-## Measurements
+## Measurements with the 2.5.0 room set
 
 Apple M4, 10 GPU cores, 16 GB unified memory, macOS 26.5.2. Debug builds,
 1440 × 1080 offscreen, one frame in flight, 12 warm-up frames and 195
@@ -161,6 +161,34 @@ The five new Spacious rooms averaged 2.17–2.35 ms wall during team visits
 on High. Cinematic at 2400 × 1800 in a moving Studio averaged 67.66 ms GPU
 with p95 76.86 and p99 81.09 over 60 samples. It can miss even 15 Hz.
 Ray modes stay opt-in. Measurements are specific to this Mac and workload.
+
+## Fifteen-room build (2.6.0)
+
+The expanded collection uses the same scene and benchmark harness. The
+atlas occupies 1024² texels on disk. At load time the last chart and two
+rows of edge dilation determine the resident texture height. Pixel-space
+filtering preserves the original sample locations even for side rooms
+with different texture heights. This reduced the six-seat High allocation
+from 118.53 to 85.39 MiB. All 39 captures without a timing readout were
+byte-identical before and after the change. The remaining capture differed
+only in the timing readout.
+
+| Scene | Main-thread CPU mean ms | GPU mean / p95 / p99 ms | Wall mean / p95 / p99 ms | Peak Metal MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Live, Performance | 0.28 | 1.13 / 3.23 / 4.86 | 1.76 / 3.96 / 5.55 | 72.30 |
+| Live, High | 0.27 | 1.76 / 2.60 / 3.39 | 2.34 / 3.16 / 3.94 | 85.39 |
+| Pan, High | 0.30 | 2.36 / 3.68 / 4.75 | 2.99 / 4.31 / 5.40 | 85.39 |
+| Live, automatic size and quality | 0.26 | 1.95 / 2.76 / 3.54 | 2.56 / 3.36 / 4.12 | 85.41 |
+| Live, Ultra | 0.29 | 14.91 / 16.41 / 17.42 | 15.52 / 17.01 / 17.93 | 110.83 |
+| Live, Cinematic | 0.29 | 24.14 / 24.94 / 27.62 | 24.76 / 25.73 / 28.24 | 131.20 |
+| Studio stress, Cinematic | 0.29 | 70.06 / 83.20 / 83.57 | 70.68 / 83.79 / 84.28 | 167.44 |
+
+The six newest rooms averaged 2.09–2.32 ms wall in Spacious team visits
+on High. The ripple lighting in Reef Station is a projected animated
+pattern masked by the sun shadow. It approximates caustics without a
+fluid surface simulation. The tower's book light follows its spine, the
+bakery hearth changes flux with the flames and the windmill rotates
+independently of its painted counterpart.
 
 ## Reproduce and inspect
 
