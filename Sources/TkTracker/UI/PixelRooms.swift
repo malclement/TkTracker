@@ -1,3 +1,5 @@
+#if DEBUG
+// Retained for the legacy offscreen rendering comparison only.
 import Foundation
 import simd
 
@@ -537,3 +539,4 @@ enum PixelRooms {
 enum PixelWorkshopNight {
     static let multiply = SIMD3<Double>(0.44, 0.5, 0.78)
 }
+#endif

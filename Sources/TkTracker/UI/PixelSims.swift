@@ -1,3 +1,5 @@
+#if DEBUG
+// Retained for the legacy offscreen rendering comparison only.
 import Foundation
 import simd
 
@@ -398,3 +400,4 @@ enum PixelSims {
         return c
     }
 }
+#endif

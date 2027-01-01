@@ -1,3 +1,5 @@
+#if DEBUG
+// Retained for the legacy offscreen rendering comparison only.
 import SpriteKit
 import AppKit
 import simd
@@ -949,3 +951,4 @@ private final class SimNode: SKNode {
         }
     }
 }
+#endif

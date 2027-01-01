@@ -1,3 +1,5 @@
+#if DEBUG
+// Retained for the legacy offscreen rendering comparison only.
 import SwiftUI
 import SpriteKit
 import Metal
@@ -122,7 +124,7 @@ struct WorkshopPortrait: View {
 #if DEBUG
 /// Renders the scene offscreen with Metal, for checking the art without a
 /// window or screen-recording permission:
-///   swift run TkTracker --workshops-snapshot out.png [--light] [--follow] [--island N] [--step N] [--width W --height H] [--zoom STEP] [--from N] [--crowd N]
+///   swift run TkTracker --workshops-legacy-snapshot out.png [--light] [--follow] [--island N] [--step N] [--width W --height H] [--zoom STEP] [--from N] [--crowd N]
 enum PixelWorkshopSnapshot {
     static func run(arguments: [String]) -> Int32 {
         guard let path = arguments.first else {
@@ -229,4 +231,5 @@ enum PixelWorkshopSnapshot {
 private extension Array {
     subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
+#endif
 #endif
