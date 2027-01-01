@@ -105,7 +105,7 @@ actor WorkshopMonitor {
         self.processProbe = processProbe
     }
 
-    func snapshot(profiles: [SourceProfile], digests: [FileDigest], keepsTitles: Bool, now: Date = Date()) -> Snapshot {
+    func snapshot(profiles: [SourceProfile], digests: [FileDigest], keepsTitles: Bool, detailRetentionDays: Int = 0, now: Date = Date()) -> Snapshot {
         let profiles = profiles.filter(\.enabled)
         let probe = profiles.contains { $0.source == .codex } ? processProbe() : .init()
         var observed: [WorkshopAgent] = []
@@ -123,7 +123,9 @@ actor WorkshopMonitor {
                     let activity = read(path: path, source: .codex)
                     guard let id = activity?.sessionID ?? Self.sessionID(from: path) else { uncertain.insert(profile.id); continue }
                     let key = WorkshopAgent.key(profile: profile.id, source: .codex, session: id)
-                    let digest = lookup[key]
+                    // Reconfiguring an account can leave the old archive in
+                    // memory until its replacement finishes loading.
+                    let digest = lookup[key].flatMap { $0.path == path ? $0 : nil }
                     let first = opened[key] ?? now
                     opened[key] = first
                     loaded.append((id, probe.codexStarts[path]))
@@ -165,10 +167,14 @@ actor WorkshopMonitor {
                     }
                     guard alive else { continue }
                     let key = WorkshopAgent.key(profile: profile.id, source: .claude, session: meta.sessionId)
-                    let digest = lookup[key]
+                    let digest = lookup[key].flatMap { $0.missing ? nil : $0 }
                     let candidate = digest?.path ?? profile.root.appendingPathComponent(CodexParser.encodeProjectDir(meta.cwd)).appendingPathComponent(meta.sessionId + ".jsonl").path
-                    // Keep configured accounts isolated even when a metadata directory is shared.
-                    guard ScanCore.canonicalPath(URL(fileURLWithPath: candidate)).hasPrefix(root + "/") else { continue }
+                    // Sibling accounts can share a sessions directory. A path
+                    // constructed from its metadata cannot establish ownership.
+                    let transcript = URL(fileURLWithPath: candidate)
+                    guard ScanCore.canonicalPath(transcript).hasPrefix(root + "/"),
+                          digest != nil || (try? transcript.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+                    else { continue }
                     usedPaths.insert(candidate)
                     var reader = read(path: candidate, source: .claude) ?? WorkshopActivityReader()
                     reader.applyClaudeStatus(meta.status, at: meta.statusUpdatedAt.map { Date(timeIntervalSince1970: $0 / 1000) })
@@ -179,6 +185,7 @@ actor WorkshopMonitor {
                     // parent. Old runs are excluded when a session is resumed.
                     let children = digests.filter { $0.source == .claude && ($0.profileId ?? "claude") == profile.id && !$0.missing && $0.parentSessionId != nil }
                     for child in Self.descendants(of: meta.sessionId, in: children, since: meta.startDate) {
+                        guard ScanCore.canonicalPath(URL(fileURLWithPath: child.path)).hasPrefix(root + "/") else { continue }
                         usedPaths.insert(child.path)
                         let activity = read(path: child.path, source: .claude)
                         observed.append(makeAgent(id: child.sessionId, profile: profile, digest: child, reader: activity,
@@ -187,7 +194,15 @@ actor WorkshopMonitor {
                 }
             }
         }
-        let result = presence.reconcile(observed, uncertainProfiles: uncertain, enabledProfiles: Set(profiles.map(\.id)))
+        var result = presence.reconcile(observed, uncertainProfiles: uncertain, enabledProfiles: Set(profiles.map(\.id)))
+        // A grace-period row may come from the previous observation. Enforce
+        // today's privacy rules on *every* row, including those rows.
+        if !keepsTitles || detailRetentionDays > 0 {
+            let threshold = now.timeIntervalSince1970 - Double(detailRetentionDays) * 86_400
+            for i in result.indices where !keepsTitles || (lookup[result[i].id]?.lastTs ?? 0) < threshold {
+                result[i].title = result[i].agentName ?? "Session \(result[i].sessionID.prefix(8))"
+            }
+        }
         let activeIDs = Set(result.map(\.id))
         opened = opened.filter { activeIDs.contains($0.key) }
         let retainedPaths = Set(result.compactMap(\.digestPath))
@@ -222,7 +237,7 @@ actor WorkshopMonitor {
             projectPath: cwd, title: keepsTitles ? (digest?.title ?? fallback) : fallback,
             model: reader?.model ?? digest?.lastModel, digestPath: path, state: reader?.state ?? .unavailable,
             activity: reader?.activity ?? "Waiting for activity details", tool: reader?.tool, lastActivity: reader?.date,
-            openedAt: openedAt, events: reader?.events ?? [])
+            openedAt: openedAt, events: reader?.events ?? [], agentName: reader?.agentName)
     }
 
     private func read(path: String, source: UsageSource) -> WorkshopActivityReader? {
@@ -287,14 +302,71 @@ final class WorkshopStore {
     private(set) var hasUncertainty = false
     private(set) var hasLoaded = false
     private(set) var observedAt: Date?
-    private let monitor = WorkshopMonitor()
 
-    func refresh(profiles: [SourceProfile], digests: [FileDigest], keepsTitles: Bool) async {
-        let snapshot = await monitor.snapshot(profiles: profiles, digests: digests, keepsTitles: keepsTitles)
-        guard !Task.isCancelled else { return }
-        agents = snapshot.agents
-        hasUncertainty = snapshot.hasUncertainty
-        observedAt = snapshot.observedAt
-        hasLoaded = true
+    struct Input {
+        var profiles: [SourceProfile]
+        var digests: [FileDigest]
+        var privacy: PrivacyPolicy
+    }
+
+    private let makeMonitor: () -> WorkshopMonitor
+    private let interval: Duration
+    @ObservationIgnored private var readers: [UUID: CheckedContinuation<Void, Never>] = [:]
+    @ObservationIgnored private var input: (@MainActor () -> Input)?
+    @ObservationIgnored private var polling: Task<Void, Never>?
+
+    init(interval: Duration = .seconds(2), makeMonitor: @escaping () -> WorkshopMonitor = { WorkshopMonitor() }) {
+        self.interval = interval
+        self.makeMonitor = makeMonitor
+    }
+
+    /// The menu and the dashboard share one polling loop. Each caller waits
+    /// only for its own lifetime, even if the other view stays open.
+    func observe(_ currentInput: @escaping @MainActor () -> Input) async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { waiter in
+                guard !Task.isCancelled else { waiter.resume(); return }
+                readers[id] = waiter
+                if readers.count == 1 {
+                    input = currentInput
+                    invalidate()
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                guard let waiter = self.readers.removeValue(forKey: id) else { return }
+                if self.readers.isEmpty {
+                    self.input = nil
+                    self.invalidate()
+                }
+                waiter.resume()
+            }
+        }
+    }
+
+    /// Throw away the previous account's tail cache as well as visible rows.
+    /// A slow observation from that account must never publish after a switch.
+    func invalidate() {
+        polling?.cancel()
+        polling = nil
+        hasLoaded = false
+        hasUncertainty = false
+        observedAt = nil
+        agents = []
+        guard let input else { return }
+        polling = Task { [weak self, monitor = makeMonitor(), interval] in
+            while !Task.isCancelled {
+                let request = input()
+                let result = await monitor.snapshot(profiles: request.profiles, digests: request.digests,
+                    keepsTitles: !request.privacy.omitTitles, detailRetentionDays: request.privacy.detailRetentionDays)
+                guard !Task.isCancelled, let self else { return }
+                if self.agents != result.agents { self.agents = result.agents }
+                if self.hasUncertainty != result.hasUncertainty { self.hasUncertainty = result.hasUncertainty }
+                self.observedAt = result.observedAt
+                if !self.hasLoaded { self.hasLoaded = true }
+                do { try await Task.sleep(for: interval) } catch { return }
+            }
+        }
     }
 }

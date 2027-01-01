@@ -94,14 +94,7 @@ struct WorkshopView: View {
                 }
             }
         }
-        .task(id: demo) {
-            guard !demo else { return }
-            while !Task.isCancelled {
-                let profiles = store.profiles.filter { $0.enabled && store.trackedSources.contains($0.source) }
-                await store.workshops.refresh(profiles: profiles, digests: store.allDigests, keepsTitles: !store.privacyPolicy.omitTitles)
-                do { try await Task.sleep(for: .seconds(2)) } catch { return }
-            }
-        }
+        .observeStation(when: !demo)
         .onChange(of: demo) { _, _ in
             selectedID = nil; project = ""; page = 0; zoomStep = 0; following = true; demoStep = 0; demoDate = Date()
         }

@@ -24,6 +24,26 @@ final class UsageStore {
     private(set) var isScanning = false
     private(set) var hasScanned = false
     let workshops = WorkshopStore()
+    /// One-shot navigation from a menu row, identified by account and source.
+    var workshopFocusID: String?
+
+    func observeWorkshops() async {
+        await workshops.observe {
+            let sources = self.visibleSources
+            return WorkshopStore.Input(
+                profiles: self.profiles.filter { $0.enabled && sources.contains($0.source) },
+                digests: self.allDigests,
+                privacy: self.privacyPolicy
+            )
+        }
+    }
+
+    var visibleWorkshopAgents: [WorkshopAgent] {
+        guard workshops.hasLoaded else { return [] }
+        let sources = visibleSources
+        let accounts = Set(profiles.filter(\.enabled).map(\.id))
+        return workshops.agents.filter { sources.contains($0.source) && accounts.contains($0.profileID) }
+    }
     /// Result of the last scan — surfaced in the UI when something went wrong,
     /// and dumped verbatim by Settings → Copy diagnostics.
     private(set) var scanHealth = ScanHealth()
@@ -70,6 +90,7 @@ final class UsageStore {
     /// popover, dashboard, CSV export and budget alike.
     var sourceScope: SourceScope {
         didSet {
+            if oldValue != sourceScope { workshops.invalidate() }
             UserDefaults.standard.set(sourceScope.rawValue, forKey: "sourceScope")
             rebuild()
         }
@@ -112,7 +133,10 @@ final class UsageStore {
     var profiles: [SourceProfile] {
         didSet {
             SourceProfile.save(profiles)
-            if oldValue.map({ "\($0.id)|\($0.rootPath)|\($0.enabled)" }) == profiles.map({ "\($0.id)|\($0.rootPath)|\($0.enabled)" }) { rebuild(); return }
+            if oldValue.elementsEqual(profiles, by: {
+                $0.id == $1.id && $0.source == $1.source && $0.rootPath == $1.rootPath && $0.enabled == $1.enabled
+            }) { rebuild(); return }
+            workshops.invalidate()
             quotaSnapshots.removeAll()
             guard started else { return }
             Task {
@@ -142,6 +166,7 @@ final class UsageStore {
     }
     var privacyPolicy = PrivacyPolicy.load() {
         didSet {
+            if privacyPolicy != oldValue { workshops.invalidate() }
             if let data = try? JSONEncoder().encode(privacyPolicy) { UserDefaults.standard.set(data, forKey: "privacyPolicy") }
             Task { do { apply(try await engine.applyPrivacy(privacyPolicy)) } catch { operationError = error.localizedDescription } }
         }
@@ -302,7 +327,7 @@ final class UsageStore {
                 parts.append("\(Format.money(stats.todayCost)) today")
             }
         }
-        if stats.activeSessions > 0 { parts.append("\(stats.activeSessions) live sessions") }
+        if stats.activeSessions > 0 { parts.append(stats.activeSessions == 1 ? "1 recent session" : "\(stats.activeSessions) recent sessions") }
         if isOverBudget { parts.append("over daily budget") }
         return parts.joined(separator: ", ")
     }
@@ -354,6 +379,7 @@ final class UsageStore {
     }
 
     private func sourcesChanged() {
+        workshops.invalidate()
         guard started else { return }
         startWatchers()
         rebuild()
