@@ -53,7 +53,7 @@ ROUGHNESS = {
     Surface.LEATHER: 0.55, Surface.SCENERY: 1.0, Surface.LAMP: 0.37,
     Surface.PIXEL: 0.27,
 }
-FLOORS = {"Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor", "AnnexFloor", "TerraceFloor"}
+FLOORS = {"Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor", "AnnexFloor", "TerraceFloor", "MachiyaFabricMat"}
 SKIN = {c for row in people.SKINS for c in row}
 HAIR = {c for row in people.HAIR for c in row}
 METALS = {
@@ -64,7 +64,7 @@ METALS = {
     "Chair": {"3c495e"}, "ConservatoryTile": {"dcc490"},
 }
 BUILD = {**room.builders(), "People": people.build}
-MODULAR = ("Annex", "Terrace", "Orbit", "Reef", "Bakery")
+MODULAR = ("Annex", "Terrace", "Orbit", "Reef", "Bakery", "Atelier", "Machiya", "Tower")
 
 
 @lru_cache(None)
@@ -75,13 +75,13 @@ def family(group, raw):
         return Surface.METAL
     if group.startswith(MODULAR):
         part = next(group[len(name):] for name in MODULAR if group.startswith(name))
-        if part in {"Sky", "Satellite", "Fish", "Bubbles"} and emission:
+        if part in {"Sky", "Satellite", "Fish", "Bubbles", "Snow", "Sails"} and emission:
             return Surface.SCENERY
-        if part.startswith("Glow") and emission:
+        if part.startswith(("Glow", "Motes")) and emission:
             return Surface.LAMP
         for prefix, kind in (("Wood", Surface.TIMBER), ("Fabric", Surface.CLOTH),
                              ("Ceramic", Surface.CERAMIC), ("Plant", Surface.LEAF),
-                             ("Paper", Surface.PAPER), ("Metal", Surface.METAL),
+                             ("Paper", Surface.PAPER), ("Book", Surface.PAPER), ("Metal", Surface.METAL),
                              ("Glass", Surface.GLASS), ("Plinth", Surface.TIMBER),
                              ("Tile", Surface.CERAMIC), ("Plastic", Surface.PLASTIC)):
             if part.startswith(prefix):
@@ -213,6 +213,14 @@ def animation(group, raw, centre):
         return 18
     if group == "BakeryGlowHearth" and z > -1.18:
         return 19  # Flames in front of the fixed oven backing
+    if group == "AtelierSails":
+        return 20
+    if group == "MachiyaSnow":
+        return 21
+    if group == "TowerBook":
+        return 22
+    if group == "TowerMotes":
+        return 23
     return 0
 
 

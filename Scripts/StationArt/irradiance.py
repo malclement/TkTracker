@@ -21,7 +21,7 @@ from room import ROOM_MODULES
 SIDE = 1024
 PAD = 2
 ROOMS = ("Archive", "ClockHall", "Glasshouse", "Observatory", *ROOM_MODULES, "Terrace", "Annex")
-FLOORS = ("Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor", "AnnexFloor", "TerraceFloor")
+FLOORS = ("Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor", "AnnexFloor", "TerraceFloor", "MachiyaFabricMat")
 NEUTRAL = (0.5 / SIDE,) * 4
 
 
