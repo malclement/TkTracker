@@ -33,7 +33,12 @@ enum SelfCheck {
         }
         for asset in StationAsset.allCases {
             checkArt("\(asset.rawValue).usdz", asset.url)
+            let formats = StationAsset.rooms.contains(asset) ? ["quads", "png"] : ["quads"]
+            for ext in formats {
+                checkArt("\(asset.rawValue).\(ext)", PricingCatalog.resourceURL(named: asset.rawValue, extension: ext, subdirectory: "Station3D"))
+            }
         }
+        checkArt("Station.metal", PricingCatalog.resourceURL(named: "Station", extension: "metal", subdirectory: "Station3D"))
         checkArt("Portraits.png", PricingCatalog.resourceURL(named: "Portraits", extension: "png", subdirectory: "Station3D"))
 
         // Pricing table: the app runs without it (compiled-in fallback), but a

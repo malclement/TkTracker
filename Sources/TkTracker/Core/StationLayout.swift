@@ -35,7 +35,7 @@ struct StationLayout: Equatable {
     }
 
     let project: WorkshopProject?
-    let theme: StationAsset
+    var theme: StationAsset
     private(set) var seats: [Seat]
     private(set) var interaction: StationVisit.Frame?
     let page: Int
@@ -83,7 +83,8 @@ struct StationLayout: Equatable {
             default: break
             }
         }
-        return [.clockHall, .glasshouse, .archive][Int(workshopHash(project.path) % 3)]
+        let offices: [StationAsset] = [.clockHall, .glasshouse, .archive, .harbor, .studio, .lodge]
+        return offices[Int(workshopHash(project.path) % UInt64(offices.count))]
     }
 
     static func page(containing id: String?, projects: [WorkshopProject], path: String?) -> Int? {

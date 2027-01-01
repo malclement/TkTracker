@@ -44,13 +44,14 @@ enum StationMood: String, CaseIterable, Codable {
     }
 }
 
-enum StationPass: String, CaseIterable {
+enum StationPass: String, CaseIterable, Codable {
     case beauty, albedo, normals, roughness, metallic, material, direct, indirect, occlusion,
          shadow, shadowMap, emission, reflection, depth, complexity, atmosphere, exposure, rays
     var id: Float { Float(Self.allCases.firstIndex(of: self) ?? 0) }
 }
 
-struct StationRenderSettings: Equatable {
+struct StationRenderSettings: Hashable, Codable {
+    enum CodingKeys: CodingKey { case quality, mood, exposure, indirect, bloom, shafts, shadows }
     var quality: StationQuality = .automatic
     var mood: StationMood = .authored
     var exposure: Float = 0
@@ -87,8 +88,9 @@ struct StationLighting {
     init(theme: StationAsset, mood: StationMood) {
         let scene: StationMood
         switch (mood, theme) {
-        case (.authored, .glasshouse): scene = .daylight
-        case (.authored, .archive): scene = .night
+        case (.authored, .glasshouse), (.authored, .harbor), (.authored, .nook): scene = .daylight
+        case (.authored, .archive), (.authored, .loft), (.authored, .studio): scene = .night
+        case (.authored, .lodge): scene = .overcast
         case (.authored, _): scene = .golden
         default: scene = mood
         }
@@ -131,6 +133,29 @@ struct StationLighting {
             practical = 1.0
             softness = 0.019
         }
+        if mood == .authored {
+            switch theme {
+            case .studio:
+                sky = [0.26, 0.26, 0.60]
+                radiance = [0.89, 0.47, 1.91]
+                exterior = [1.32, 1.14, 1.52]
+                sun = [-0.16, 0.74, -1]
+            case .harbor:
+                sun = [0.34, 0.89, -1]
+            case .lodge:
+                sky = [0.41, 0.49, 0.76]
+                floor = [0.43, 0.21, 0.17]
+                radiance = [1.22, 1.44, 2.34]
+                exterior = [0.91, 1.05, 1.47]
+                softness = 0.025
+            case .loft:
+                sky = [0.26, 0.30, 0.53]
+                exterior = [0.91, 1.15, 1.46]
+                radiance = [0.47, 0.81, 1.54]
+                softness = 0.052
+            default: break
+            }
+        }
         sun = simd_normalize(sun)
     }
 
@@ -157,6 +182,20 @@ struct StationLighting {
             return [Light([1.715, 1.258, -1.33], color * 0.72, range: 2.15, radius: 0.18)]
         case .observatory:
             return [Light([-2.516, 1.207, -0.55], color * 0.73, range: 1.88, radius: 0.18)]
+        case .harbor:
+            return [Light([-2.59, 1.02, 1.37], color * 0.72, range: 1.75, radius: 0.23)]
+        case .lodge:
+            return [Light([1.83,0.62,-1.17], V(1,0.26,0.048)*1.3, range: 2.8, radius: 0.42),
+                    Light([-2.38,1.78,1.47], color * 0.65, range: 2.15, radius: 0.23)]
+        case .studio:
+            return [Light([-1.84,2.30,-1.55], [0.04,0.99,1.86], range: 2.6, radius: 0.36),
+                    Light([1.84,2.30,-1.55], [2.4,0.06,0.68], range: 2.6, radius: 0.36),
+                    Light([0,1.06,-1.27], [0.02,0.37,0.29], range: 1.4, radius: 0.23)]
+        case .loft:
+            return [Light([-1.922,1.604,-1.47], color * 0.90, range: 2.45, radius: 0.28),
+                    Light([-2.552,1.094,1.10], color * 0.3, range: 1.35, radius: 0.15)]
+        case .nook:
+            return [Light([-2.505,1.68,1.087], color * 0.63, range: 1.8, radius: 0.17)]
         default: return []
         }
     }

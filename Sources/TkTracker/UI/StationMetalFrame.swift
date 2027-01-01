@@ -146,7 +146,11 @@ final class StationMetalFrame {
         draw.setFragmentTexture(target.shadow, index: 0)
         draw.setFragmentTexture(atlas, index: 1)
         draw.setFragmentBytes(uniforms, length: size, index: 0)
-        draw.setFragmentBytes(list.lights, length: list.lights.count * MemoryLayout<StationLighting.Light>.stride, index: 1)
+        if list.lights.isEmpty {
+            draw.setFragmentBytes(uniforms, length: size, index: 1)
+        } else {
+            draw.setFragmentBytes(list.lights, length: list.lights.count * MemoryLayout<StationLighting.Light>.stride, index: 1)
+        }
         draw.setFragmentTexture(target.footprint, index: 2)
         geometry(draw)
 
