@@ -23,6 +23,8 @@ enum Main {
         case "--workshops-preview":
             WorkshopPreviewApp.main()
         case "--workshops-snapshot":
+            exit(MainActor.assumeIsolated { StationSnapshot.run(arguments: Array(args.dropFirst())) })
+        case "--workshops-legacy-snapshot":
             exit(PixelWorkshopSnapshot.run(arguments: Array(args.dropFirst())))
         case "--overview-snapshot":
             exit(OverviewSnapshot.run(arguments: Array(args.dropFirst())))
