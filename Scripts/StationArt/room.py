@@ -28,6 +28,7 @@ pick = random.choice
 brass, gold, dark, ink, cream = "d89047", "f5bd66", "1b2337", "161327", "ffebc6"
 navy, oak, walnut, chestnut = "253e54", "a45634", "66352c", "844028"
 bookcols = ["325c69", "579c8e", "a63d30", "c17a3e", "704257", "283653", "dbac70", "426977", "df7940"]
+ROOM_MODULES = ("Studio", "Harbor", "Lodge", "Loft", "Nook", "Reef", "Orbit", "Bakery")
 
 
 def reset(seed=26):
@@ -198,7 +199,7 @@ def platform(theme):
         garden_tile()
     elif theme == "Observatory":
         parquet()
-    elif theme in ("Harbor", "Lodge", "Studio", "Loft", "Nook"):
+    elif theme in ROOM_MODULES:
         room_module(theme).floor()
     else:
         planks(theme)
@@ -1125,15 +1126,12 @@ def room_module(name):
 
 
 def builders():
+    def build_module(name):
+        return lambda: getattr(room_module(name), name.lower())()
+
     return {"ClockHall": clock_hall, "Glasshouse": glasshouse, "Archive": archive,
             "Observatory": observatory, "Workstation": workstation,
-            "Studio": lambda: room_module("Studio").studio(),
-            "Harbor": lambda: room_module("Harbor").harbor(),
-            "Lodge": lambda: room_module("Lodge").lodge(),
-            "Loft": lambda: room_module("Loft").loft(),
-            "Annex": lambda: room_module("Annex").annex(),
-            "Terrace": lambda: room_module("Terrace").terrace(),
-            "Nook": lambda: room_module("Nook").nook()}
+            **{name: build_module(name) for name in (*ROOM_MODULES, "Annex", "Terrace")}}
 
 
 def main():
