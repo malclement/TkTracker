@@ -146,6 +146,7 @@ struct StationRoomPanel: View {
     let layout: StationLayout
     let decision: StationRoomPolicy.Decision
     @State var tab = 0
+    @State private var browsing: StationAsset.Collection?
     @Bindable private var appearance = StationAppearance.shared
     private var path: String? { layout.project?.path }
     private var key: String { StationRoomPolicy.key(layout.roomScope) }
@@ -206,8 +207,26 @@ struct StationRoomPanel: View {
             if appearance.size(for: layout) == .compact && !layout.soloSpace {
                 Text("Using Standard until only one desk is needed.").foregroundStyle(.secondary)
             }
+            let collection = browsing ?? decision.theme.collection
+            HStack(spacing: 14) {
+                ForEach(StationAsset.Collection.allCases, id: \.self) { shelf in
+                    let active = collection == shelf
+                    Button { browsing = shelf } label: {
+                        Text(shelf.rawValue)
+                            .fontWeight(active ? .semibold : .regular)
+                            .foregroundStyle(active ? .primary : .secondary)
+                            .padding(.vertical, 6)
+                            .overlay(alignment: .bottom) {
+                                if active { Capsule().fill(.mint).frame(height: 2) }
+                            }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityAddTraits(active ? .isSelected : [])
+                }
+                Spacer()
+                Text("\(StationAsset.rooms.count) rooms").foregroundStyle(.secondary)
+            }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 12) {
-                ForEach(StationAsset.rooms, id: \.self) { (room: StationAsset) in
+                ForEach(collection.rooms, id: \.self) { (room: StationAsset) in
                     let chosen = decision.theme == room
                     Button { appearance.rooms.pinned[key] = room.rawValue } label: {
                         VStack(spacing: 5) {

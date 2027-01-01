@@ -70,7 +70,7 @@ struct StationRoomPolicyTests {
                            date: time(23), calendar: calendar)
         }
         let gallery: Set<StationAsset> = [.observatory, .archive, .clockHall, .glasshouse, .harbor,
-                                          .lodge, .studio, .nook, .loft]
+                                          .lodge, .studio, .nook, .loft, .bakery, .orbit, .reef]
         #expect(Set(StationAsset.rooms) == gallery)
         for theme in gallery {
             policy.pinned[key] = theme.rawValue
@@ -81,6 +81,16 @@ struct StationRoomPolicyTests {
             policy.pinned[key] = invalid
             #expect(room(personal) == .init(theme: .loft, reason: .personal))
         }
+    }
+
+    @Test func roomCollectionsFitTwoRowsAndNeverShowAccessories() {
+        let collections = StationAsset.Collection.allCases.map(\.rooms)
+        #expect(collections.allSatisfy { (1...6).contains($0.count) })
+        let rooms = collections.flatMap { $0 }
+        #expect(Set(rooms) == Set(StationAsset.rooms))
+        #expect(Set(rooms).count == rooms.count)
+        #expect(!rooms.contains(.annex) && !rooms.contains(.terrace))
+        #expect(StationAsset.Collection.explore.rooms.contains(.reef))
     }
 
     @Test @MainActor func liveUsesTheSelectedSeatOrAnEntirelyPrivateFloor() throws {

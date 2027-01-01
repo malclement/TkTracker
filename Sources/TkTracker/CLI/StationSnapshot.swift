@@ -79,7 +79,11 @@ enum StationSnapshot {
             return nil
         }
         func ready() -> Bool {
-            if panel == 0 && RoomSample.captured.count != StationAsset.rooms.count { return false }
+            if panel == 0 {
+                let base = StationLayout(projects: index.projects, path: room, page: 0)
+                let theme = StationAppearance.shared.room(base, selected: agent?.id, at: now).theme
+                if !RoomSample.captured.isSuperset(of: theme.collection.rooms) { return false }
+            }
             if mode != .scene { return true }
             if overview {
                 let count = index.projects.first(where: { $0.path == room })?.sessions.count ?? index.projects.count

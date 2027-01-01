@@ -10,6 +10,9 @@ enum StationAsset: String, CaseIterable {
     case studio = "Studio"
     case loft = "Loft"
     case nook = "Nook"
+    case reef = "Reef"
+    case orbit = "Orbit"
+    case bakery = "Bakery"
     case terrace = "Terrace"
     case annex = "Annex"
     case workstation = "Workstation"
@@ -18,9 +21,25 @@ enum StationAsset: String, CaseIterable {
     static let environments = allCases.filter { $0 != .workstation && $0 != .people }
     static let rooms = environments.filter { $0 != .annex && $0 != .terrace }
 
+    enum Collection: String, CaseIterable {
+        case work = "Workspaces"
+        case home = "Home"
+        case explore = "Explore"
+
+        var rooms: [StationAsset] { StationAsset.rooms.filter { $0.collection == self } }
+    }
+
+    var collection: Collection {
+        switch self {
+        case .loft, .nook, .lodge: .home
+        case .reef, .orbit, .bakery: .explore
+        default: .work
+        }
+    }
+
     var extensionRoom: StationAsset {
         switch self {
-        case .glasshouse, .harbor, .nook, .clockHall: .terrace
+        case .glasshouse, .harbor, .nook, .clockHall, .bakery: .terrace
         default: .annex
         }
     }
@@ -31,6 +50,9 @@ enum StationAsset: String, CaseIterable {
         case .studio: return "Sound Studio"
         case .loft: return "City Loft"
         case .nook: return "Garden Nook"
+        case .reef: return "Reef Station"
+        case .orbit: return "Orbit Lab"
+        case .bakery: return "Corner Bakery"
         default: return rawValue
         }
     }
