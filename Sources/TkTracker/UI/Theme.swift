@@ -173,8 +173,6 @@ enum Theme {
 
     // MARK: Surfaces
 
-    /// Recessed canvas the dashboard cards sit on.
-    static let canvas = Color(nsColor: .underPageBackgroundColor)
     static let rail = Color.adaptive(light: 0xF0EFF7, dark: 0x24232C)
     static let selection = Color.adaptive(light: 0xDDD8F5, dark: 0x423B63)
     static let chartInk = Color.adaptive(light: 0x55545F, dark: 0xC2C1CC)

@@ -176,10 +176,13 @@ struct WorkshopView: View {
     private func header(_ index: StationDeskIndex, compact: Bool) -> some View {
         HStack(spacing: compact ? 6 : 12) {
             HStack(spacing: 2) {
-                iconButton("chevron.left", "Back (Esc)") { navigation.history() }.disabled(!navigation.canGoBack)
-                iconButton("chevron.right", "Forward") { navigation.history(forward: true) }.disabled(!navigation.canGoForward)
+                iconButton("chevron.left", navigation.canGoBack ? "Back in Workshops (Esc)" : "Back to previous page") {
+                    if navigation.canGoBack { navigation.history() } else { store.navigation.back() }
+                }.disabled(!navigation.canGoBack && !store.navigation.canGoBack)
+                iconButton("chevron.right", "Forward") {
+                    if navigation.canGoForward { navigation.history(forward: true) } else { store.navigation.forward() }
+                }.disabled(!navigation.canGoForward && !store.navigation.canGoForward)
             }
-            Divider().frame(height: 17)
             breadcrumbs(index, compact: compact)
             Spacer(minLength: 0)
             Picker("View", selection: Binding(get: { mode }, set: { navigation.show($0) })) {
@@ -206,7 +209,7 @@ struct WorkshopView: View {
                         .background(StationDeskColor.amber, in: RoundedRectangle(cornerRadius: 6))
                 }.buttonStyle(.plain).help("Next request across all projects (N)")
             }
-        }.padding(.horizontal, compact ? 10 : 15).frame(height: 50)
+        }.padding(.horizontal, compact ? 12 : 18).frame(height: 54).background(Theme.paper)
     }
 
     @ViewBuilder private func breadcrumbs(_ index: StationDeskIndex, compact: Bool) -> some View {
@@ -216,7 +219,7 @@ struct WorkshopView: View {
             if compact && path != nil {
                 iconButton("square.grid.2x2", "All projects") { navigation.global() }
             } else {
-                Button("Workshops") { navigation.global() }.help("All projects (G)")
+                Button("Workshops") { navigation.global() }.font(.title2.bold()).help("All projects (G)")
             }
             if path == nil && mode == .scene && !compact {
                 crumb

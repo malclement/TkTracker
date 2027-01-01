@@ -41,65 +41,6 @@ struct Chip: View {
     }
 }
 
-struct StatTile: View {
-    let label: String
-    let value: String
-    var icon: String? = nil
-    var sub: String? = nil
-    /// Signed fraction rendered as a tinted delta chip; up = spending more.
-    var delta: Double? = nil
-    var deltaLabel: String = "vs yesterday"
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Eyebrow(text: label, icon: icon)
-            Text(value)
-                .font(Theme.metric(24))
-                .contentTransition(.numericText())
-            // Pins the footnote to the bottom edge when a neighbour is taller.
-            Spacer(minLength: 0)
-            Group {
-                if let delta {
-                    HStack(spacing: 5) {
-                        Chip(
-                            text: Format.signedPercent(delta),
-                            tint: delta >= 0 ? Theme.serious : Theme.good,
-                            icon: delta >= 0 ? "arrow.up.right" : "arrow.down.right"
-                        )
-                        Text(deltaLabel)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
-                } else if let sub {
-                    Text(sub)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-            }
-            .frame(height: 16)
-        }
-        // Fill the row's height so side-by-side tiles share one card edge.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .card(padding: 14)
-        // Read as one statement rather than four unrelated fragments.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .accessibilityValue(accessibilityValue)
-    }
-
-    private var accessibilityValue: String {
-        var parts = [value]
-        if let delta {
-            parts.append("\(Format.signedPercent(delta)) \(deltaLabel)")
-        } else if let sub {
-            parts.append(sub)
-        }
-        return parts.joined(separator: ", ")
-    }
-}
-
 /// Horizontal proportion bar — table share columns, plan allowance gauges.
 struct ShareBar: View {
     let fraction: Double

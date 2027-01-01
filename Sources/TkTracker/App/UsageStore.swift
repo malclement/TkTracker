@@ -270,10 +270,6 @@ final class UsageStore {
         sessionRows = navigation.scope?.rows(in: stats, digests: visibleDigests()) ?? stats.sessions
     }
 
-    // Dashboard navigation (project rows drill into the sessions table).
-    var dashboardSection: DashboardSection? = .overview
-    var sessionSearch = ""
-
     var launchAtLogin: Bool {
         didSet {
             guard launchAtLogin != (SMAppService.mainApp.status == .enabled) else { return }
@@ -577,10 +573,5 @@ final class UsageStore {
     /// the same encoder (`DashboardStats.jsonDocument`).
     func jsonForCurrentRange() throws -> String {
         try stats.jsonDocument()
-    }
-
-    func showSessions(filteredBy projectName: String) {
-        sessionSearch = projectName
-        dashboardSection = .sessions
     }
 }
