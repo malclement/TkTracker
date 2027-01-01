@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.7.0] - 2027-01-01
+
+- Overview opens first. Select a top project or model to see the sessions behind its usage. Workshops is one click away in the sidebar.
+- Use the Go menu or ⌘1 through ⌘6 to switch pages. Back and Forward restore your report search. Double-clicking a branch now shows only its requests in that project, including sessions that later switched branches.
+- Review activity, subagents, model rates and requests in separate session detail tabs. Settings groups daily and monthly limits under Budgets and puts backups and retention under History & privacy.
+
 ## [2.6.1] - 2027-01-01
 
 - Fixed a crash on Apple silicon when Workshops drew the first frame of a 3D room.
