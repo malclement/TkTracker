@@ -21,446 +21,494 @@ extension WorkshopState {
 
 struct WorkshopView: View {
     @Environment(UsageStore.self) private var store
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var selectedID: String?
-    @State private var project = ""
-    @State private var page = 0
-    @State private var zoomStep = 0
-    @State private var following = true
-    @State private var cameraReset = 0
-    @State private var demo = false
-    @State private var demoStep = 0
-    @State private var demoDate = Date()
+    @State private var navigation: StationDeskNavigation
+    private let snapshotAgents: [WorkshopAgent]?
+    @State private var demo: Bool
+    @State private var demoStep: Int
+    @State private var demoCrowd: Int
+    @State private var demoTime = Date()
+    @State private var teamwork = false
+    @State private var playing = false
+    @State private var hiddenTitles = false
+    @State private var searching = false
     @State private var showingInfo = false
     @State private var detail: FileDigest?
+    @State private var conversationID: String?
+    @State private var expandedConversation = false
+    @State private var closedSession = false
+    @State private var highlighted: String?
 
-    init(demo: Bool = false) { _demo = State(initialValue: demo) }
+    init(demo: Bool = false, demoStep: Int = 0, mode: StationDeskMode = .scene,
+         selectedID: String? = nil, focusedPath: String? = nil, crowd: Int = 0, overview: Bool = false, teamID: String? = nil, teamwork: Bool = false, conversation: Bool = false, snapshotAgents: [WorkshopAgent]? = nil) {
+        self.snapshotAgents = snapshotAgents
+        _demo = State(initialValue: demo)
+        _teamwork = State(initialValue: teamwork)
+        _conversationID = State(initialValue: conversation ? selectedID : nil)
+        _demoStep = State(initialValue: demoStep)
+        _demoCrowd = State(initialValue: crowd)
+        var start = StationDeskNavigation()
+        start.current = StationDeskRoute(mode: mode, path: focusedPath, selection: selectedID, overview: overview, teamID: teamID)
+        _navigation = State(initialValue: start)
+    }
 
-    private var agents: [WorkshopAgent] {
-        let all = demo ? WorkshopDemo.agents(step: demoStep, now: demoDate) : store.workshops.agents
-        return all.filter { demo || store.visibleSources.contains($0.source) }
+    private var titlesOff: Bool { hiddenTitles || (!demo && store.privacyPolicy.omitTitles) }
+
+    private var index: StationDeskIndex {
+        let agents: [WorkshopAgent]
+        if !demo { agents = store.visibleWorkshopAgents }
+        else if teamwork { agents = WorkshopDemo.teamwork(now: demoTime) }
+        else { agents = snapshotAgents ?? WorkshopDemo.agents(step: demoStep, now: sampleTime ?? demoTime, crowd: demoCrowd) }
+        guard titlesOff else { return StationDeskIndex(agents) }
+        return StationDeskIndex(agents.map { row in
+            var item = row
+            item.title = "Title hidden"
+            return item
+        })
     }
-    private var islands: [WorkshopIsland] {
-        WorkshopIsland.group(agents).filter { project.isEmpty || $0.lead.projectPath == project }
-    }
-    /// One workshop per project; its sessions share the building.
-    private var projectGroups: [WorkshopProject] { WorkshopProject.group(islands) }
-    private static let perPage = WorkshopLotPlan.maxBuildings
-    private var pages: Int { max(1, (projectGroups.count + Self.perPage - 1) / Self.perPage) }
-    private var selected: WorkshopAgent? {
-        islands.flatMap(\.agents).first { $0.id == selectedID } ?? islands.first?.lead
-    }
-    private var selectedIsland: WorkshopIsland? { islands.first { $0.agents.contains { $0.id == selected?.id } } }
-    private var selectedProject: WorkshopProject? { projectGroups.first { $0.path == selected?.projectPath } }
-    private var visibleProjects: [WorkshopProject] {
-        if following, let selectedProject { return [selectedProject] }
-        return Array(projectGroups.dropFirst(min(page, pages - 1) * Self.perPage).prefix(Self.perPage))
-    }
-    private var projects: [String] { Array(Set(agents.map(\.projectPath))).sorted() }
-    private var needsInput: [WorkshopAgent] { islands.flatMap(\.agents).filter { $0.state == .needsInput } }
-    private var chrome: Color { Color(nsColor: NSColor(hex: colorScheme == .dark ? 0x171F2D : 0xF6F7FB)) }
+
+    private var loaded: Bool { demo || store.workshops.hasLoaded }
+    private var mode: StationDeskMode { navigation.current.mode }
+    private var sampleTime: Date? { demo ? demoTime.addingTimeInterval(Double(demoStep % 5) * 60) : nil }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            if !needsInput.isEmpty { attentionStrip }
-            HStack(spacing: 0) {
-                scene
-                if !islands.isEmpty {
+        let index = index
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                header(index, compact: geo.size.width < 820)
+                Divider()
+                if index.agents.isEmpty {
+                    emptyState
+                } else {
+                    StationScopeBar(index: index, navigation: $navigation, choose: { select($0, in: index) })
                     Divider()
-                    VStack(spacing: 0) {
-                        sessionRoster
-                        if let selected {
-                            Divider()
-                            inspector(selected)
-                        }
-                    }.frame(width: 270).background(chrome)
+                    if mode == .scene && navigation.current.overview {
+                        StationOverview(index: index, open: { navigation.open($0) },
+                                        team: { navigation.team($0, in: index) }, select: { select($0, in: index) },
+                                        directory: index.projects.first { $0.id == navigation.current.path },
+                                        browse: { navigation.directory($0) })
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        workspace(index.scoped(to: navigation.current), size: geo.size)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
+                Divider()
+                footer(index, compact: geo.size.width < 880)
             }
-            footer
         }
-        .background(chrome)
+        .background(StationDeskColor.base)
         .navigationTitle("Workshops")
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                HStack(spacing: 12) {
-                    if store.showsSourceScope && !demo { SourceScopePicker() }
-                    Toggle("Demo", isOn: $demo).toggleStyle(.switch).controlSize(.small)
-                        .help("Explore sample rooms and session lifecycle events")
-                    Button { showingInfo.toggle() } label: { Image(systemName: "info.circle") }
-                        .accessibilityLabel("About session activity")
-                        .popover(isPresented: $showingInfo) { observationInfo }
-                }
-            }
-        }
+        .toolbar { toolbar }
         .observeStation(when: !demo)
-        .onChange(of: demo) { _, _ in
-            selectedID = nil; project = ""; page = 0; zoomStep = 0; following = true; demoStep = 0; demoDate = Date()
+        .onChange(of: index.agents, initial: true) { _, _ in
+            if let highlighted, index.byID[highlighted] == nil { self.highlighted = nil }
+            reconcile(index)
         }
-        .onChange(of: project) { _, _ in page = 0; selectedID = nil }
-        .onChange(of: agents.map(\.id)) { _, ids in
-            if let selectedID, !ids.contains(selectedID) { self.selectedID = nil }
-            if !projects.contains(project) { project = "" }
-            page = min(page, pages - 1)
+        .onChange(of: store.workshopFocusID, initial: true) { _, _ in reconcile(index) }
+        .onChange(of: navigation.current) { _, route in
+            highlighted = nil
+            if conversationID != route.selection { closeConversation() }
         }
-        .sheet(item: $detail) { digest in SessionDetailView(digest: digest, allDigests: store.allDigests) }
+        .onChange(of: store.privacyPolicy) { closeConversation() }
+        .onChange(of: store.profiles) { closeConversation() }
+        .onChange(of: loaded) { _, _ in reconcile(index) }
+        .onChange(of: titlesOff) { _, disabled in if disabled { detail = nil; searching = false; closeConversation() } }
+        .sheet(item: $detail) { digest in
+            let family = store.allDigests.filter { $0.source == digest.source && $0.profileId == digest.profileId }
+            SessionDetailView(digest: sessionDigest(digest), allDigests: family.map(sessionDigest))
+        }
+        .task(id: playing) {
+            guard playing && demo else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                guard !Task.isCancelled else { return }
+                if !searching && !showingInfo { nextDemoStep() }
+                if demoStep == 4 { playing = false; return }
+            }
+        }
+        .background {
+            if !searching && !showingInfo && detail == nil && conversationID == nil && !index.agents.isEmpty { shortcuts(index) }
+        }
     }
 
-    private var header: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Workshops").font(.system(size: 23, weight: .semibold, design: .rounded))
-                Text("Your agents, at a glance.").font(.callout).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 12)
-            if projects.count > 1 {
-                Picker("Project", selection: $project) {
-                    Text("All projects").tag("")
-                    ForEach(projects, id: \.self) { path in
-                        Text(URL(fileURLWithPath: path).lastPathComponent).tag(path)
-                    }
-                }.labelsHidden().frame(maxWidth: 180)
-            }
-            Label(demo ? "Demo · sample sessions" : "Live on this Mac", systemImage: demo ? "play.rectangle" : "dot.radiowaves.left.and.right")
-                .font(.caption.weight(.medium)).foregroundStyle(demo ? Color.orange : Color.secondary)
-        }.padding(.horizontal, 22).padding(.vertical, 17)
+    private func sessionDigest(_ digest: FileDigest) -> FileDigest {
+        var privacy = store.privacyPolicy
+        privacy.omitTitles = titlesOff
+        return privacy.apply(digest)
     }
 
-    private var scene: some View {
-        ZStack {
-            PixelWorkshop(projects: visibleProjects, selectedID: selected?.id, zoomStep: zoomStep, cameraReset: cameraReset,
-                presentationID: following ? "follow/" + (selectedProject?.id ?? "empty") : "overview/\(page)",
-                reducedMotion: reducedMotion, dark: colorScheme == .dark, tokens: tokens, onSelect: select)
-            if islands.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "house").font(.system(size: 38, weight: .ultraLight)).foregroundStyle(.secondary)
-                    Text(store.workshops.hasLoaded || demo ? "The lot is quiet" : "Looking for your agents…")
-                        .font(.title3.weight(.medium))
-                    Text("Open a Claude Code or Codex session\nand its workshop will appear here.")
-                        .multilineTextAlignment(.center).font(.callout).foregroundStyle(.secondary)
-                    if !demo { Button("Explore a demo") { demo = true }.padding(.top, 5) }
-                }.padding(24)
+    private func reconcile(_ index: StationDeskIndex) {
+        if store.workshopFocusID != nil && demo { setDemo(false); return }
+        guard loaded else { return }
+        if let selected = navigation.current.selection, index.byID[selected] == nil { closedSession = true }
+        navigation.reconcile(index)
+        guard !demo, let destination = store.workshopFocusID else { return }
+        store.workshopFocusID = nil
+        guard index.byID[destination] != nil else { closedSession = true; return }
+        detail = nil
+        searching = false
+        navigation.filters = .init()
+        closedSession = false
+        navigation.choose(destination, in: index, mode: .scene)
+    }
+
+    private func select(_ id: String, in index: StationDeskIndex) {
+        closedSession = false
+        navigation.choose(id, in: index, keepLive: true)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .primaryAction) {
+            HStack(spacing: 12) {
+                if store.showsSourceScope && !demo { SourceScopePicker() }
+                Toggle("Demo", isOn: Binding(get: { demo }, set: setDemo))
+                    .toggleStyle(.switch).controlSize(.small).help("Explore sample projects and agents")
+                Button { showingInfo.toggle() } label: { Image(systemName: "info.circle") }
+                    .accessibilityLabel("About Workshops and keyboard shortcuts")
+                    .popover(isPresented: $showingInfo) { info }
             }
-            VStack {
-                HStack(alignment: .top) {
-                    if !islands.isEmpty { sceneTitle }
-                    Spacer()
-                    Button {
-                        following.toggle(); zoomStep = 0; cameraReset += 1
-                    } label: {
-                        Label(following ? "Whole lot" : "Follow session", systemImage: following ? "square.grid.2x2" : "scope")
-                    }.controlSize(.small).disabled(islands.isEmpty)
-                    if demo {
-                        Button { demoStep += 1 } label: { Label("Next event", systemImage: "forward.end") }
-                            .controlSize(.small)
-                    }
+        }
+    }
+
+    private func header(_ index: StationDeskIndex, compact: Bool) -> some View {
+        HStack(spacing: compact ? 6 : 12) {
+            HStack(spacing: 2) {
+                iconButton("chevron.left", "Back (Esc)") { navigation.history() }.disabled(!navigation.canGoBack)
+                iconButton("chevron.right", "Forward") { navigation.history(forward: true) }.disabled(!navigation.canGoForward)
+            }
+            Divider().frame(height: 17)
+            breadcrumbs(index, compact: compact)
+            Spacer(minLength: 0)
+            Picker("View", selection: Binding(get: { mode }, set: { navigation.show($0) })) {
+                ForEach(StationDeskMode.allCases, id: \.self) { item in
+                    Label(item.rawValue, systemImage: item.icon).tag(item)
                 }
-                Spacer()
-                HStack(alignment: .bottom) {
-                    if !islands.isEmpty { household }
-                    Spacer(minLength: 8)
-                    HStack(spacing: 10) {
-                        Button { zoomStep = max(-2, zoomStep - 1) } label: { Image(systemName: "minus.magnifyingglass") }
-                            .accessibilityLabel("Zoom out").disabled(zoomStep <= -2)
-                        Button("Fit") { zoomStep = 0; cameraReset += 1 }.font(.caption)
-                            .help("Fit the lot to the window. Drag the scene to pan.")
-                        Button { zoomStep = min(3, zoomStep + 1) } label: { Image(systemName: "plus.magnifyingglass") }
-                            .accessibilityLabel("Zoom in").disabled(zoomStep >= 3)
-                    }.buttonStyle(.borderless).padding(9).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
-                }
-            }.padding(16)
-        }.clipped().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }.pickerStyle(.segmented).labelsHidden().frame(width: compact ? 192 : 235)
+            iconButton("magnifyingglass", "Find a model, project, agent or task (/)") {
+                searching = true
+            }.popover(isPresented: $searching, arrowEdge: .bottom) {
+                StationDeskSearch(index: index, open: { navigation.open($0) }, select: { select($0, in: index) })
+            }
+            let count = index.requests.count
+            if count > 0 {
+                Button {
+                    closedSession = false
+                    navigation.nextRequest(in: index)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "hand.raised.fill")
+                        Text(count == 1 ? "1 needs you" : "\(count) need you")
+                    }.font(.system(size: 12, weight: .semibold)).foregroundStyle(Color(nsColor: NSColor(hex: 0x362300)))
+                        .padding(.horizontal, 10).frame(height: 29)
+                        .background(StationDeskColor.amber, in: RoundedRectangle(cornerRadius: 6))
+                }.buttonStyle(.plain).help("Next request across all projects (N)")
+            }
+        }.padding(.horizontal, compact ? 10 : 15).frame(height: 50)
     }
 
-    /// What the scene is showing, on a panel so it stays legible over the lawn.
-    private var sceneTitle: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(following ? (selectedProject?.name ?? "Your lot") : "Whole lot")
-                .font(.system(size: 17, weight: .semibold, design: .rounded)).lineLimit(1)
-            if following, let agent = selected {
-                HStack(spacing: 6) {
-                    Label(agent.state.label, systemImage: agent.state.symbol)
-                        .foregroundStyle(agent.state.tint)
-                    if let project = selectedProject, project.sessions.count > 1 {
-                        Text("· \(project.sessions.count) sessions").foregroundStyle(.secondary)
-                    }
-                }.font(.caption.weight(.medium))
+    @ViewBuilder private func breadcrumbs(_ index: StationDeskIndex, compact: Bool) -> some View {
+        let path = navigation.current.path
+        let agent = navigation.current.selection.flatMap { index.byID[$0] }
+        HStack(spacing: 7) {
+            if compact && path != nil {
+                iconButton("square.grid.2x2", "All projects") { navigation.global() }
             } else {
-                Text(Self.count(projectGroups.count, "project") + " · " + Self.count(islands.count, "session") + " · "
-                     + Self.count(islands.flatMap(\.subagents).count, "subagent"))
-                    .font(.caption).foregroundStyle(.secondary)
+                Button("Workshops") { navigation.global() }.help("All projects (G)")
             }
-            if demo {
-                Text(WorkshopDemo.caption(step: demoStep)).font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if path == nil && mode == .scene && !compact {
+                crumb
+                Text(navigation.current.overview ? "Global" : "Live")
             }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
-        .frame(maxWidth: 280, alignment: .leading)
-    }
-    private static func count(_ n: Int, _ noun: String) -> String { "\(n) \(noun)\(n == 1 ? "" : "s")" }
-
-    /// Recorded tokens per agent, for the paper stacks on each desk.
-    private var tokens: [String: Int] {
-        let shown = visibleProjects.flatMap(\.agents)
-        if demo { return WorkshopDemo.tokens(for: shown) }
-        let byPath = Dictionary(store.allDigests.map { ($0.path, $0.totals.total) }, uniquingKeysWith: { a, _ in a })
-        var result: [String: Int] = [:]
-        for agent in shown { if let path = agent.digestPath, let total = byPath[path] { result[agent.id] = Int(total) } }
-        return result
-    }
-
-    private static let householdLimit = 10
-
-    /// The Sims household panel: everyone on screen, ringed in their state colour.
-    private var household: some View {
-        // Leads first, as in the rooms; then the subagents most worth a look.
-        let sessions = visibleProjects.flatMap(\.sessions)
-        let leads = sessions.prefix(Self.householdLimit).map(\.lead.id)
-        let subagents = WorkshopAgent.mostRelevant(sessions.flatMap(\.subagents), limit: Self.householdLimit - leads.count)
-        let shown = Set(leads + subagents.map(\.id))
-        let everyone = visibleProjects.flatMap(\.agents).filter { shown.contains($0.id) }
-        return HStack(spacing: 7) {
-            ForEach(everyone) { agent in
-                Button { select(agent.id) } label: {
-                    WorkshopPortrait(agent: agent, size: 34)
-                        .overlay(alignment: .topTrailing) {
-                            if agent.state == .needsInput {
-                                Image(systemName: "exclamationmark").font(.system(size: 8, weight: .black))
-                                    .foregroundStyle(.black).frame(width: 13, height: 13)
-                                    .background(Circle().fill(Color(nsColor: NSColor(hex: 0xFFB13B))))
-                                    .offset(x: 4, y: -4)
-                            }
-                        }
-                        .scaleEffect(agent.id == selected?.id ? 1.08 : 1)
-                }
-                .buttonStyle(.plain)
-                .help("\(agent.parentSessionID == nil ? agent.projectName : agent.title) · \(agent.state.label)")
-                .accessibilityLabel("\(agent.parentSessionID == nil ? agent.projectName : agent.title), \(agent.state.label)")
+            if let path, let project = index.projectLabels[path] {
+                crumb
+                Button(project) { navigation.open(path) }.truncationMode(.middle).help(path)
             }
-            if everyone.count > Self.householdLimit {
-                Text("+\(everyone.count - Self.householdLimit)").font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary).padding(.horizontal, 4)
-                    .help("\(everyone.count - Self.householdLimit) more in the session list")
+            if navigation.current.overview && path != nil && !compact {
+                crumb
+                Text("Teams & sessions")
             }
-        }
-        .padding(8)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 11))
+            if let id = navigation.current.teamID, let lead = index.byID[id], !compact {
+                crumb
+                Button("\(lead.stationName)’s team") { navigation.team(id, in: index) }
+            }
+            if let agent, !compact {
+                crumb
+                Text(agent.stationName).foregroundStyle(StationDeskColor.secondary)
+            }
+        }.lineLimit(1).font(.system(size: 13, weight: .semibold)).buttonStyle(.plain)
     }
 
-    private var attentionStrip: some View {
-        HStack(spacing: 12) {
-            Label("Needs you", systemImage: "hand.raised.fill").font(.caption.weight(.semibold))
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(needsInput) { agent in
-                        Button { select(agent.id) } label: {
-                            Text("\(agent.projectName) · \(agent.title)").lineLimit(1).frame(maxWidth: 260)
-                        }.controlSize(.small)
-                    }
-                }
-            }
-        }.padding(.horizontal, 22).padding(.vertical, 9)
-            .background(Color.orange.opacity(0.09))
+    private var crumb: some View {
+        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+            .foregroundStyle(StationDeskColor.secondary).accessibilityHidden(true)
     }
 
-    private var footer: some View {
-        HStack(spacing: 15) {
-            Label("\(islands.flatMap(\.agents).filter { $0.state.isWorking }.count) working", systemImage: "sparkles")
-            if !needsInput.isEmpty {
-                Label("\(needsInput.count) \(needsInput.count == 1 ? "needs" : "need") you", systemImage: WorkshopState.needsInput.symbol)
-                    .foregroundStyle(WorkshopState.needsInput.tint)
-            }
-            Label("\(islands.flatMap(\.agents).filter { $0.state == .idle || $0.state == .completed }.count) resting", systemImage: "moon")
-            if !demo && store.workshops.hasUncertainty {
-                Button { showingInfo = true } label: { Label("Some status unavailable", systemImage: "questionmark.circle") }.buttonStyle(.plain)
-            }
-            Spacer()
-            if pages > 1 && !following {
-                Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.left") }.disabled(page == 0).accessibilityLabel("Previous workshops")
-                Text("\(page + 1) / \(pages)").monospacedDigit()
-                Button { page = min(pages - 1, page + 1) } label: { Image(systemName: "chevron.right") }.disabled(page >= pages - 1).accessibilityLabel("Next workshops")
-            } else {
-                Label("Local & private", systemImage: "lock")
-            }
-        }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(.vertical, 11)
+    private func iconButton(_ symbol: String, _ description: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).frame(width: 25, height: 25).contentShape(Rectangle())
+        }.buttonStyle(.plain).help(description).accessibilityLabel(description)
     }
 
-    private var sessionRoster: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("OPEN SESSIONS").font(.caption2.weight(.semibold)).tracking(1.3)
-                Spacer()
-                Text("\(islands.count)").font(.caption.monospacedDigit())
-            }.foregroundStyle(.secondary).padding(.horizontal, 16).padding(.top, 16)
-            ScrollView {
-                VStack(spacing: 6) {
-                    ForEach(projectGroups) { project in
-                        VStack(alignment: .leading, spacing: 2) {
-                            if project.sessions.count > 1 {
-                                projectHeader(project)
-                                ForEach(project.sessions) { session in sessionRows(session, role: .session) }
-                            } else {
-                                sessionRows(project.sessions[0], role: .project)
-                            }
-                        }
-                        .padding(5)
-                        .background(project.id == selectedProject?.id ? Color.accentColor.opacity(0.08) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 12))
-                    }
-                }.padding(.horizontal, 10).padding(.bottom, 10)
-            }.frame(maxHeight: 300)
+    private func closeConversation() {
+        conversationID = nil
+        expandedConversation = false
+    }
+
+    private func openConversation(_ agent: WorkshopAgent) -> (() -> Void)? {
+        guard !titlesOff, agent.presenceConfirmed else { return nil }
+        return {
+            playing = false
+            expandedConversation = false
+            conversationID = agent.id
         }
     }
 
-    private enum RosterRole { case project, session, subagent }
-
-    /// A project with several sessions: its name, then one row per session.
-    private func projectHeader(_ project: WorkshopProject) -> some View {
-        Button { select(project.lead.id) } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "building.2").font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 28)
-                Text(project.name).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                Spacer(minLength: 4)
-                Text(Self.count(project.sessions.count, "session")).font(.caption2).foregroundStyle(.secondary)
-            }.padding(.horizontal, 7).padding(.top, 5).padding(.bottom, 2).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .accessibilityLabel("\(project.name), \(Self.count(project.sessions.count, "session"))")
-    }
-
-    /// A session's row, and its subagents while it is the selected one.
-    @ViewBuilder
-    private func sessionRows(_ session: WorkshopIsland, role: RosterRole) -> some View {
-        rosterButton(session.lead, role: role, hiddenSubagents: session.id == selectedIsland?.id ? 0 : session.subagents.count)
-        if session.id == selectedIsland?.id {
-            ForEach(session.subagents) { agent in rosterButton(agent, role: .subagent) }
-        }
-    }
-
-    private func rosterButton(_ agent: WorkshopAgent, role: RosterRole, hiddenSubagents: Int = 0) -> some View {
-        Button { select(agent.id) } label: {
-            HStack(alignment: .top, spacing: 10) {
-                WorkshopPortrait(agent: agent, size: role == .project ? 28 : role == .session ? 24 : 20)
-                    .padding(.leading, role == .subagent ? 22 : role == .session ? 2 : 0)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(role == .project ? agent.projectName : agent.title)
-                        .font(.system(size: 12, weight: role == .subagent ? .medium : .semibold)).lineLimit(1)
-                    if role == .project { Text(agent.title).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
-                    HStack(spacing: 6) {
-                        Label(agent.state.label, systemImage: agent.state.symbol)
-                            .foregroundStyle(agent.state.tint)
-                        if hiddenSubagents > 0 {
-                            Text("· " + Self.count(hiddenSubagents, "subagent")).foregroundStyle(.secondary)
-                        }
-                    }.font(.system(size: 10, weight: .medium)).lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                if selected?.id == agent.id {
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
-                }
-            }.padding(7).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-        }.buttonStyle(.plain)
-            .accessibilityLabel("\(role == .project ? agent.projectName : agent.title), \(agent.state.label)")
-    }
-
-    private func inspector(_ agent: WorkshopAgent) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack {
-                    Text(agent.parentSessionID == nil ? "SESSION" : "SUBAGENT").font(.caption2.weight(.semibold)).tracking(1.4).foregroundStyle(.secondary)
-                    Spacer()
-                    Image(systemName: agent.source == .codex ? "terminal" : "sparkle").foregroundStyle(.secondary)
-                }
-                HStack(alignment: .center, spacing: 12) {
-                    WorkshopPortrait(agent: agent, size: 54)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(agent.title).font(.headline).fixedSize(horizontal: false, vertical: true)
-                        Text(agent.projectName + " · " + agent.source.displayName).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    Label(agent.state.label, systemImage: agent.state.symbol).font(.callout.weight(.medium)).foregroundStyle(agent.state.tint)
-                    if agent.activity != agent.state.label {
-                        Text(agent.activity).font(.callout).foregroundStyle(.secondary)
-                    }
-                    if let date = agent.lastActivity {
-                        TimelineView(.periodic(from: .now, by: 10)) { _ in
-                            (Text("Last activity ") + Text(date, style: .relative) + Text(" ago"))
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        }
-                    }
-                }.padding(13).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(agent.state.tint.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
-                if let model = agent.model {
-                    detailRow("Model", value: ModelIdentity.displayName(model))
-                }
-                detailRow("Session", value: String(agent.sessionID.prefix(8)))
-                if let island = selectedIsland, island.agents.count > 1 {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("Team").font(.caption).foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            ForEach(island.agents) { member in
-                                Button { select(member.id) } label: { WorkshopPortrait(agent: member, size: 26) }
-                                    .buttonStyle(.plain)
-                                    .help("\(member.title) · \(member.state.label)")
-                                    .accessibilityLabel("\(member.title), \(member.state.label)")
-                            }
-                        }
-                    }
-                }
-                if let digest = store.allDigests.first(where: { $0.path == agent.digestPath }), !demo {
-                    detailRow("Recorded tokens", value: Format.tokens(digest.totals.total))
-                    Button("Session history…") { detail = digest }.controlSize(.small)
-                }
-                if !agent.events.isEmpty {
+    @ViewBuilder private func workspace(_ index: StationDeskIndex, size: CGSize) -> some View {
+        let selection = navigation.current.selection.flatMap { index.byID[$0] }
+        let railWidth = min(366, max(286, size.width * 0.304))
+        let reading = selection != nil && conversationID == selection?.id && !titlesOff
+        HStack(spacing: 0) {
+            if !reading || !expandedConversation {
+                if mode == .now { work(index, expanded: true) }
+                else { primary(index) }
+            }
+            if reading, let selection {
+                if !expandedConversation { Divider() }
+                let profile = store.profiles.first { $0.id == selection.profileID && $0.source == selection.source && $0.enabled }
+                StationConversationView(agent: selection, index: index, profile: profile,
+                                        policy: demo ? PrivacyPolicy() : store.privacyPolicy, demoTime: sampleTime,
+                                        expanded: $expandedConversation, close: closeConversation)
+                    .id(selection.id)
+                    .frame(width: expandedConversation ? nil : min(510, max(326, size.width * 0.39)))
+            } else if mode == .now {
+                if let selection {
                     Divider()
-                    Text("Recent activity").font(.callout.weight(.semibold))
-                    ForEach(agent.events.reversed()) { event in
-                        HStack(alignment: .top, spacing: 9) {
-                            Image(systemName: event.state.symbol).foregroundStyle(.secondary).frame(width: 16)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(event.label).fixedSize(horizontal: false, vertical: true)
-                                Text(event.date, style: .time).foregroundStyle(.tertiary)
-                            }
-                        }.font(.caption)
+                    inspector(selection, in: index).frame(width: min(332, max(255, size.width * 0.29)))
+                }
+            } else {
+                Divider()
+                VStack(spacing: 0) {
+                    if let selection, index.agents.count == 1 {
+                        inspector(selection, in: index)
+                    } else {
+                        if let selection {
+                            StationDeskSelection(agent: selection, index: index, navigation: $navigation,
+                                                 conversation: openConversation(selection), choose: { select($0, in: index) })
+                            Divider()
+                        }
+                        work(index, expanded: false)
                     }
                 }
-            }.padding(18)
-        }.background(chrome)
+                .frame(width: railWidth).background(StationDeskColor.panel)
+            }
+        }
     }
-    private func detailRow(_ label: String, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(label).foregroundStyle(.secondary)
-            Spacer(minLength: 8)
-            Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
-        }.font(.caption)
+
+    @ViewBuilder private func primary(_ index: StationDeskIndex) -> some View {
+        if mode == .scene {
+            StationScene(index: index, focusedPath: navigation.current.path, selectedID: navigation.current.selection,
+                         showLabels: navigation.labels, zoomStep: navigation.current.zoom, cameraReset: navigation.cameraReset,
+                         clearSelection: { navigation.closeInspector() }, onSelect: { select($0, in: index) },
+                         cameraAngle: navigation.current.angle, page: navigation.current.page,
+                         focusRequest: navigation.focusRequest, highlighted: $highlighted, onPage: { number, project in
+                             if let project { navigation.page(number, in: project) }
+                             else { navigation.livePage(number, in: index) }
+                         })
+                .id(navigation.current.teamID)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+        } else {
+            StationDeskActivity(index: index, navigation: $navigation, sampleTime: sampleTime, choose: { select($0, in: index) })
+        }
     }
-    private func select(_ id: String) {
-        if let index = projectGroups.firstIndex(where: { $0.agents.contains(where: { $0.id == id }) }) { page = index / Self.perPage }
-        selectedID = id
-        following = true; zoomStep = 0
+
+    private func work(_ index: StationDeskIndex, expanded: Bool) -> some View {
+        StationDeskWork(index: index, navigation: $navigation, highlighted: $highlighted, sampleTime: sampleTime, expanded: expanded,
+                        choose: { select($0, in: index) })
     }
-    private var observationInfo: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("A workshop for each project").font(.headline)
-            Text("Every open session on a project works in the same building, which grows as teams do. Sessions stay while they are loaded, even when agents are idle or a turn is complete. Closing a session removes its team after the next successful checks.")
-            Text("Codex may keep a session loaded after its tab closes. Its room empties when Codex releases the session. Claude Code sessions are matched to their running process.")
-            Text("Activity comes from local session events. Missing or unreadable signals show an unavailable status. Waiting for you is shown only when an explicit input or approval request is observed.")
+
+    private func inspector(_ agent: WorkshopAgent, in index: StationDeskIndex) -> some View {
+        let digest = demo ? nil : store.allDigests.first {
+            $0.path == agent.digestPath && $0.source == agent.source && ($0.profileId ?? $0.source.rawValue) == agent.profileID
+        }
+        let tokens = demo ? WorkshopDemo.tokens(for: [agent])[agent.id].map(Int64.init) : digest?.totals.total
+        let history: (() -> Void)? = digest != nil ? { detail = digest } : nil
+        return StationDeskInspector(agent: agent, index: index, navigation: $navigation, tokens: tokens, history: history, conversation: openConversation(agent),
+                                    choose: { select($0, in: index) })
+    }
+
+    private func footer(_ index: StationDeskIndex, compact: Bool) -> some View {
+        HStack(spacing: compact ? 7 : 12) {
+            if closedSession && !demo {
+                Button { closedSession = false } label: { Label("Session no longer visible", systemImage: "xmark.circle") }
+                    .buttonStyle(.plain).help("Dismiss")
+            } else if !demo && store.workshops.hasUncertainty {
+                Button { showingInfo = true } label: { Label("Some status unavailable", systemImage: "questionmark.circle") }
+                    .buttonStyle(.plain)
+            } else if demo {
+                demoControls(compact: compact)
+            } else {
+                Label("Live on this Mac", systemImage: "dot.radiowaves.left.and.right")
+            }
+            if !compact && !index.agents.isEmpty {
+                Text("\(index.projects.count) \(index.projects.count == 1 ? "project" : "projects") · \(index.agents.count) \(index.agents.count == 1 ? "agent" : "agents")")
+            }
+            Spacer(minLength: 0)
+            if let pinned = navigation.pinned.flatMap({ index.byID[$0] }) {
+                Button { select(pinned.id, in: index) } label: {
+                    Label(pinned.stationName, systemImage: "pin.fill").foregroundStyle(WorkshopState.needsInput.tint)
+                }.buttonStyle(.plain).help("\(index.assignment(for: pinned)) · \(pinned.stationActivity)")
+            }
+            if mode == .scene, !navigation.current.overview, !expandedConversation, !index.projects.isEmpty {
+                cameraControls
+                Divider().frame(height: 16)
+                iconButton(navigation.labels ? "tag.fill" : "tag", navigation.labels ? "Hide scene labels" : "Show scene labels") {
+                    navigation.labels.toggle()
+                }
+            }
+            let hidesByPolicy = !demo && store.privacyPolicy.omitTitles
+            iconButton(titlesOff ? "eye.slash" : "eye", hidesByPolicy ? "Titles hidden in Privacy settings" : titlesOff ? "Show titles" : "Hide titles") { hiddenTitles.toggle() }
+                .disabled(!demo && store.privacyPolicy.omitTitles)
+        }.font(.system(size: 12, weight: .medium)).lineLimit(1).foregroundStyle(StationDeskColor.secondary)
+            .padding(.horizontal, 14).frame(height: 41)
+    }
+
+    private var cameraControls: some View {
+        HStack(spacing: 4) {
+            iconButton("rotate.left", "Rotate left ([)") { navigation.rotate(-1) }
+                .disabled(navigation.current.angle <= -2)
+            iconButton("rotate.right", "Rotate right (])") { navigation.rotate(1) }
+                .disabled(navigation.current.angle >= 2)
+            Divider().frame(height: 14).padding(.horizontal, 4)
+            iconButton("minus.magnifyingglass", "Zoom out") { navigation.current.zoom -= 1 }
+                .disabled(navigation.current.zoom <= -2)
+            Button("Fit") { navigation.fit() }
+                .buttonStyle(.plain).frame(width: 30).help("Reset angle, zoom and pan (0)")
+            iconButton("plus.magnifyingglass", "Zoom in") { navigation.current.zoom += 1 }
+                .disabled(navigation.current.zoom >= 3)
+        }.fixedSize()
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            if loaded {
+                Image(systemName: "building.2").font(.system(size: 35, weight: .light)).foregroundStyle(.secondary)
+                Text(store.workshops.hasUncertainty ? "Waiting for a reliable update" : "The Station is quiet")
+                    .font(.title3.weight(.medium))
+                Text("Open a Claude Code or Codex session to see its agents here.")
+                    .multilineTextAlignment(.center).foregroundStyle(StationDeskColor.secondary)
+                Button("Explore a demo") { setDemo(true) }.padding(.top, 5)
+            } else {
+                ProgressView().controlSize(.small)
+                Text("Looking for your agents…")
+            }
+        }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func setDemo(_ value: Bool) {
+        closeConversation()
+        playing = false
+        teamwork = false
+        demoStep = 0
+        demoCrowd = 0
+        demoTime = Date()
+        navigation = StationDeskNavigation()
+        closedSession = false
+        searching = false
+        detail = nil
+        demo = value
+    }
+
+    private func nextDemoStep() {
+        demoStep = (demoStep + 1) % 5
+    }
+
+    private func showTeamwork() {
+        setDemo(true)
+        teamwork = true
+        navigation.open("/Demo/TrailForge")
+    }
+
+    private func demoControls(compact: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text("Demo").fontWeight(.semibold).foregroundStyle(WorkshopState.needsInput.tint)
+            if teamwork {
+                Label("Teamwork", systemImage: "person.2.fill")
+                Button("All samples") { setDemo(true) }.buttonStyle(.link)
+            } else {
+                sampleControls(compact: compact)
+            }
+        }
+    }
+
+    private func sampleControls(compact: Bool) -> some View {
+        HStack(spacing: 6) {
+            iconButton(playing ? "pause.fill" : "play.fill", playing ? "Pause demo" : "Play demo") {
+                if !playing && demoStep == 4 { demoStep = 0 }
+                playing.toggle()
+            }
+            iconButton("forward.end", "Next event") { playing = false; nextDemoStep() }
+            Menu {
+                Button("Watch teamwork", systemImage: "person.2") { showTeamwork() }
+                Button(demoCrowd == 0 ? "Try 53 agents in TkTracker" : "Leave large team") {
+                    demoCrowd = demoCrowd == 0 ? 49 : 0
+                    navigation = StationDeskNavigation()
+                    navigation.open("/Demo/TkTracker")
+                    navigation.show(.activity)
+                }
+                Button("Reset demo") { setDemo(true) }
+            } label: { Image(systemName: "ellipsis.circle") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Demo options")
+            if !compact {
+                if demoStep == 0 {
+                    Button("Teamwork", systemImage: "person.2") { showTeamwork() }
+                        .buttonStyle(.link).help("Watch a lead visit two teammates")
+                } else { Text(WorkshopDemo.caption(step: demoStep)).lineLimit(1) }
+            }
+        }
+    }
+
+    private var info: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Workshops · The Station").font(.headline)
+            Text("Global shows projects. Open a project or browse its teams and independent sessions. Live shows active sessions across projects. Drag to pan, pinch to zoom and use Fit to reset.")
+            Text("Visits illustrate work between a lead and a delegate on this page. Gestures are illustrative. Reduce Motion keeps everyone in place.")
+            Text("Now shows session titles and the latest observed action. Filters only affect Now. Unavailable means activity could not be verified. Silence never implies completion.")
+            Text("Select a person and press C for recent messages. Hiding titles also hides conversations. A raised hand means the session needs your input or approval.")
+            Text("Activity marks recorded changes, with up to 12 per agent.")
+            Text("Messages load locally on demand. Reply in Orca sends only your draft to a chat you choose. Use Continue to resume a supported session in Terminal.")
             Divider()
-            Text("Above each agent").font(.callout.weight(.semibold))
-            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
-                ForEach(Self.legend, id: \.self) { state in
-                    GridRow {
-                        Image(decorative: PixelLegend.plumbob(state), scale: 1).interpolation(.none)
-                            .resizable().frame(width: 13.5, height: 21)
-                        Text(state == .working ? "Working or using a tool" : state.label)
-                    }
-                }
-            }.font(.caption)
-            Text("No prompts or tool output are copied into the workshop. Monitoring runs while this page is open.").foregroundStyle(.secondary)
-        }.font(.callout).padding(20).frame(width: 355)
+            Text("Shortcuts").font(.headline)
+            Text("/  Search     N  Next request     W  Current work\nV  Scene or activity     ← →  Switch focus     Esc  Back\nG  Global     L  Live     [  ]  Rotate camera     0  Fit room")
+        }.font(.callout).padding(19).frame(width: 364)
     }
-    private static let legend: [WorkshopState] = [.working, .needsInput, .waitingForAgents, .completed, .interrupted, .idle]
+
+    private func shortcuts(_ index: StationDeskIndex) -> some View {
+        Group {
+            Button("Find") { searching = true }.keyboardShortcut("/", modifiers: [])
+            Button("Find agent") { searching = true }.keyboardShortcut("k", modifiers: .command)
+            Button("Next request") {
+                closedSession = false
+                navigation.nextRequest(in: index)
+            }.keyboardShortcut("n", modifiers: []).disabled(index.requests.isEmpty)
+            if let agent = navigation.current.selection.flatMap({ index.byID[$0] }), let read = openConversation(agent) {
+                Button("Conversation", action: read).keyboardShortcut("c", modifiers: [])
+            }
+            Button("Global overview") { navigation.global() }.keyboardShortcut("g", modifiers: [])
+            Button("Live room") { navigation.live() }.keyboardShortcut("l", modifiers: [])
+            Button("Current work") { navigation.toggleNow() }.keyboardShortcut("w", modifiers: [])
+            Button("Scene or activity") { navigation.show(mode == .scene ? .activity : .scene) }.keyboardShortcut("v", modifiers: [])
+            Button("Previous") { navigation.move(-1, in: index) }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Next") { navigation.move(1, in: index) }.keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Back") {
+                if navigation.canGoBack { navigation.history() } else { navigation.closeInspector() }
+            }.keyboardShortcut(.escape, modifiers: []).disabled(!navigation.canGoBack && navigation.current.selection == nil)
+            if mode == .scene && !navigation.current.overview {
+                Button("Rotate left") { navigation.rotate(-1) }.keyboardShortcut("[", modifiers: [])
+                Button("Rotate right") { navigation.rotate(1) }.keyboardShortcut("]", modifiers: [])
+                Button("Fit room") { navigation.fit() }.keyboardShortcut("0", modifiers: [])
+            }
+        }.frame(width: 0, height: 0).opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
 }

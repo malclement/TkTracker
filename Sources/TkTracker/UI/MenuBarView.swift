@@ -4,6 +4,7 @@ struct MenuBarView: View {
     @Environment(UsageStore.self) private var store
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showsCosts = false
 
     var body: some View {
         let stats = store.stats
@@ -33,17 +34,17 @@ struct MenuBarView: View {
                     BlockGauge(block: block, now: stats.generatedAt)
                         .padding(.horizontal, 16)
                 }
-
-                Divider().padding(.vertical, 10)
-                liveSection(stats)
             }
 
+            Divider().padding(.vertical, 10)
+            sessionPanel(stats)
             Divider().padding(.top, 10)
             footer(stats)
         }
         .padding(.vertical, 12)
         .frame(width: 360)
         .background(alignment: .top) { glow(live) }
+        .observeStation(when: !showsCosts)
     }
 
     private var currentHour: Date {
@@ -75,7 +76,7 @@ struct MenuBarView: View {
             if stats.activeSessions > 0 {
                 HStack(spacing: 4.5) {
                     LiveDot()
-                    Text("\(stats.activeSessions) live")
+                    Text("\(stats.activeSessions) recent")
                         .font(.caption2.weight(.semibold))
                 }
                 .foregroundStyle(Theme.good)
@@ -162,10 +163,77 @@ struct MenuBarView: View {
         .padding(.horizontal, 16)
     }
 
-    @ViewBuilder
+    private func sessionPanel(_ stats: DashboardStats) -> some View {
+        let index = StationDeskIndex(store.visibleWorkshopAgents)
+        let rows = index.rows(matching: StationDeskFilters())
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Picker("Sessions", selection: $showsCosts) {
+                    Text("Now").tag(false)
+                    Text("Session costs").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                Spacer()
+                Button { openStation() } label: {
+                    HStack(spacing: 4) {
+                        Text("Workshops")
+                        Image(systemName: "arrow.up.right")
+                    }
+                }
+                .buttonStyle(.link)
+            }
+            .padding(.horizontal, 16)
+
+            if showsCosts {
+                liveSection(stats)
+            } else if !store.workshops.hasLoaded {
+                Text("Checking open sessions…").font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16)
+            } else {
+                if store.workshops.hasUncertainty {
+                    Label("Couldn’t verify all sessions", systemImage: "questionmark.circle")
+                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 16)
+                } else if rows.isEmpty {
+                    Text("No open sessions detected.").font(.callout).foregroundStyle(.secondary).padding(.horizontal, 16)
+                }
+                if !rows.isEmpty {
+                    HStack {
+                        Text("\(rows.count) \(rows.count == 1 ? "agent" : "agents") · \(rows.filter { $0.state.isWorking }.count) working")
+                        Spacer()
+                        if !index.requests.isEmpty {
+                            Label(index.requests.count == 1 ? "1 needs you" : "\(index.requests.count) need you", systemImage: "hand.raised.fill")
+                                .foregroundStyle(WorkshopState.needsInput.tint)
+                        }
+                    }
+                    .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.horizontal, 16)
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(rows) { agent in
+                                StationLiveMenuRow(agent: agent, project: index.projectName(for: agent),
+                                                   title: store.privacyPolicy.omitTitles ? "Title hidden" : index.assignment(for: agent)) {
+                                    openStation(agent.id)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(height: CGFloat(min(rows.count, 3)) * StationLiveMenuRow.height)
+                }
+            }
+        }
+    }
+
+    private func openStation(_ id: String? = nil) {
+        store.workshopFocusID = id
+        store.dashboardSection = .workshops
+        openWindow(id: "dashboard")
+        WindowFocus.promote()
+    }
+
     private func liveSection(_ stats: DashboardStats) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Eyebrow(text: "Live sessions")
             if stats.liveSessions.isEmpty {
                 Text("No active sessions — costs update live while \(liveToolNames) runs.")
                     .font(.caption)
@@ -175,7 +243,7 @@ struct MenuBarView: View {
                     HStack(spacing: 8) {
                         LiveDot()
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(session.title)
+                            Text(store.privacyPolicy.omitTitles ? "Title hidden" : session.title)
                                 .font(.callout.weight(.medium))
                                 .lineLimit(1)
                             Text("\(session.projectName) · \(session.modelShortName)")
@@ -240,5 +308,54 @@ struct MenuBarView: View {
         }
         .padding(.horizontal, 16)
         .padding(.top, 10)
+    }
+}
+
+private struct StationLiveMenuRow: View {
+    static let height: CGFloat = 66
+    @Environment(UsageStore.self) private var store
+    let agent: WorkshopAgent
+    let project: String
+    let title: String
+    let select: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        Button(action: select) {
+            HStack(spacing: 9) {
+                Image(decorative: StationPeople.portrait(for: agent.id), scale: 1)
+                    .interpolation(.none).resizable()
+                    .frame(width: 30, height: 30).clipShape(Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(agent.stationName).fontWeight(.semibold)
+                        Text(agent.stationModel).foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                        if let date = agent.stationLastConfirmed {
+                            Text(Format.timeAgo(date, now: store.workshops.observedAt ?? .now))
+                                .monospacedDigit().foregroundStyle(.secondary)
+                                .help("Last confirmed \(date.formatted())")
+                        }
+                    }
+                    Text(title).font(.body.weight(.medium))
+                    HStack(spacing: 8) {
+                        Label(agent.stationActivity, systemImage: agent.stationSymbol)
+                            .foregroundStyle(agent.state.tint)
+                            .layoutPriority(1)
+                        Text(project).foregroundStyle(.secondary).truncationMode(.middle)
+                    }
+                }
+                .font(.callout)
+                .lineLimit(1)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: Self.height)
+            .background(hovered ? Color.primary.opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 7))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .help("\(agent.stationName) · \(agent.stationModel) · \(project)\n\(title)\nOpen in Workshops")
+        .accessibilityHint("Open this agent in Workshops")
     }
 }
