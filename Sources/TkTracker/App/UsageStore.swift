@@ -52,7 +52,7 @@ final class UsageStore {
         didSet {
             UserDefaults.standard.set(range.rawValue, forKey: "range")
             var filter = reportFilter
-            filter.start = nil; filter.end = nil; filter.calendarMonth = false
+            filter.clearDates()
             if filter != reportFilter { reportFilter = filter } else { rebuild() }
         }
     }
@@ -218,10 +218,20 @@ final class UsageStore {
     var allDigests: [FileDigest] { digests }
     var allModels: [String] { Array(Set(digests.flatMap { $0.buckets.map(\.model) })).sorted() }
 
-    func saveCurrentFilter() {
+    func saveCurrentFilter(named name: String) {
         var copy = reportFilter
         copy.id = UUID().uuidString
+        copy.name = name
         savedFilters.append(copy)
+        persistFilters()
+    }
+
+    func removeSavedFilter(_ saved: ReportFilter) {
+        savedFilters.removeAll { $0.id == saved.id }
+        persistFilters()
+    }
+
+    private func persistFilters() {
         if let data = try? JSONEncoder().encode(savedFilters) { UserDefaults.standard.set(data, forKey: "savedFilters") }
     }
 
