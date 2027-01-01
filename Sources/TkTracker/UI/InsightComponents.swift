@@ -47,7 +47,7 @@ struct AllowanceGauge: View {
             if let footnote {
                 Text(footnote)
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
         }
@@ -116,7 +116,7 @@ struct ActivityHeatmap: View {
                     HStack(spacing: 2) {
                         Text(symbol(weekday))
                             .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                             .frame(width: 18, alignment: .leading)
                         ForEach(0..<24, id: \.self) { hour in
                             let cell = byKey[weekday * 100 + hour]
@@ -136,7 +136,7 @@ struct ActivityHeatmap: View {
                     ForEach(0..<24, id: \.self) { hour in
                         Text(hour % 6 == 0 ? "\(hour)" : "")
                             .font(.system(size: 8))
-                            .foregroundStyle(.quaternary)
+                            .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -149,13 +149,13 @@ struct ActivityHeatmap: View {
 
     private var legend: some View {
         HStack(spacing: 3) {
-            Text("less").font(.system(size: 8)).foregroundStyle(.quaternary)
+            Text("less").font(.system(size: 8)).foregroundStyle(.secondary)
             ForEach([0.0, 0.25, 0.5, 0.75, 1.0], id: \.self) { step in
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                     .fill(step == 0 ? Theme.track : Theme.accent.opacity(0.12 + 0.88 * step))
                     .frame(width: 8, height: 8)
             }
-            Text("more").font(.system(size: 8)).foregroundStyle(.quaternary)
+            Text("more").font(.system(size: 8)).foregroundStyle(.secondary)
         }
     }
 

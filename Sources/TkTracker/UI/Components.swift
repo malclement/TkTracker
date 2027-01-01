@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// Tracked-caps section label; the one place labels get uppercased.
 struct Eyebrow: View {
     let text: String
     var icon: String? = nil
@@ -10,12 +9,10 @@ struct Eyebrow: View {
             if let icon {
                 Image(systemName: icon)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
-            Text(text.uppercased())
-                .font(.caption2.weight(.semibold))
-                .kerning(0.7)
-                .foregroundStyle(.secondary)
+            Text(text)
+                .font(.headline)
         }
     }
 }
@@ -115,7 +112,7 @@ struct ShareBar: View {
                 Capsule().fill(Theme.track)
                 Capsule()
                     .fill(Theme.gaugeFill(color))
-                    .frame(width: max(2, geo.size.width * min(1, max(0, fraction))))
+                    .frame(width: geo.size.width * min(1, max(0, fraction)))
             }
         }
         .frame(height: height)
@@ -208,7 +205,7 @@ struct HourSparkline: View {
                 Text("now")
             }
             .font(.caption2)
-            .foregroundStyle(.quaternary)
+            .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Hourly spend, last 24 hours")
@@ -268,7 +265,7 @@ struct BlockGauge: View {
                      : "ended")
             }
             .font(.caption2)
-            .foregroundStyle(.tertiary)
+            .foregroundStyle(.secondary)
         }
     }
 }
@@ -300,11 +297,44 @@ struct EmptyDataView: View {
                     ForEach(roots, id: \.path) { root in
                         Text(roots.count == 1 ? root.path : "\(root.name)  \(root.path)")
                             .font(.caption.monospaced())
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct ReportMetric: View {
+    let value: String
+    let label: String
+    var detail: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value).font(Theme.metric(30, weight: .bold)).frame(height: 42, alignment: .bottom)
+                .minimumScaleFactor(0.7).contentTransition(.numericText())
+            Text(label).foregroundStyle(.secondary)
+            if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct ReportLinkStyle: ButtonStyle {
+    @State private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .background {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.accentColor.opacity(configuration.isPressed ? 0.16 : (hovered ? 0.08 : 0)))
+                    .padding(-4)
+            }
+            .onHover { hovered = $0 }
     }
 }

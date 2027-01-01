@@ -175,12 +175,17 @@ enum Theme {
 
     /// Recessed canvas the dashboard cards sit on.
     static let canvas = Color(nsColor: .underPageBackgroundColor)
-    /// Elevated card surface: solid white in light, a white lift over the canvas in dark.
-    static let cardFill = Color.adaptive(light: 0xFFFFFF, dark: 0xFFFFFF, darkAlpha: 0.065)
+    static let rail = Color.adaptive(light: 0xF0EFF7, dark: 0x24232C)
+    static let selection = Color.adaptive(light: 0xDDD8F5, dark: 0x423B63)
+    static let chartInk = Color.adaptive(light: 0x55545F, dark: 0xC2C1CC)
+    static let paper = Color.adaptive(light: 0xFFFFFF, dark: 0x1D1D20)
+    static let sectionTitle = Font.system(size: 17, weight: .semibold)
+    static let positiveText = Color.adaptive(light: 0x187143, dark: 0x76D6A4)
+    static let increaseText = Color.adaptive(light: 0xA4461C, dark: 0xFFAE85)
+
+    static let cardFill = Color.adaptive(light: 0xF7F7FA, dark: 0x27272B)
     static let cardStroke = Color.adaptive(
         light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.08, darkAlpha: 0.10)
-    static let cardShadow = Color.adaptive(
-        light: 0x000000, dark: 0x000000, lightAlpha: 0.07, darkAlpha: 0.30)
     static let cardRadius: CGFloat = 12
     /// Recessed track behind gauge/meter fills.
     static let track = Color.adaptive(
@@ -211,11 +216,6 @@ struct CardBackground: ViewModifier {
             .background(
                 RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
                     .fill(Theme.cardFill)
-                    .shadow(color: Theme.cardShadow, radius: 2.5, x: 0, y: 1)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous)
-                    .strokeBorder(Theme.cardStroke, lineWidth: 1)
             )
     }
 }
