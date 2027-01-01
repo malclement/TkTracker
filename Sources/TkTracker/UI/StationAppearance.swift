@@ -12,6 +12,7 @@ final class StationAppearance {
     var lastGPU: Double?
     var effective: StationQuality?
     var forcedRoom: StationAsset?
+    var forcedSide: StationAsset?
     var replay = false
     var replaySize: StationRoomSize = .standard
     func size(for layout: StationLayout) -> StationRoomSize {
@@ -54,6 +55,7 @@ final class StationAppearance {
         var result = base
         result.theme = room(base, selected: selected, at: date).theme
         result.resize(size(for: base))
+        result.sideOverride = forcedSide ?? rooms.sides[StationRoomPolicy.key(base.roomScope)].flatMap(StationAsset.init(rawValue:))
         return result
     }
 
@@ -67,6 +69,11 @@ final class StationAppearance {
             return arguments.indices.contains(i+1) ? arguments[i+1] : ""
         }
         forcedRoom = nil
+        forcedSide = nil
+        if let name = value("--side") {
+            guard let side = [StationAsset.annex, .terrace].first(where: { $0.rawValue.lowercased() == name.lowercased() }) else { return false }
+            forcedSide = side
+        }
         replaySize = .standard
         if let raw = value("--size") {
             guard let size = StationRoomSize(rawValue: raw) else { return false }
@@ -142,6 +149,11 @@ struct StationRoomPanel: View {
     @Bindable private var appearance = StationAppearance.shared
     private var path: String? { layout.project?.path }
     private var key: String { StationRoomPolicy.key(layout.roomScope) }
+    private var showsExtension: Bool {
+        var copy = layout
+        copy.resize(appearance.size(for: layout))
+        return copy.roomSize == .spacious
+    }
     private var manual: StationAsset? { appearance.forcedRoom ?? appearance.rooms.choice(for: layout.roomScope) }
 
     var body: some View {
@@ -157,7 +169,7 @@ struct StationRoomPanel: View {
             default: hours
             }
         }
-        .padding(16).frame(width: 414)
+        .padding(16).frame(width: 414).lineLimit(nil)
         .font(.system(size: 12)).foregroundStyle(.primary)
     }
 
@@ -173,15 +185,24 @@ struct StationRoomPanel: View {
                     appearance.rooms.pinned[key] = $0 ? nil : decision.theme.rawValue
                 })).toggleStyle(.switch).controlSize(.small)
             }
-            Picker("Room size", selection: Binding(get: { appearance.size(for: layout) }, set: {
+            Picker("Size", selection: Binding(get: { appearance.size(for: layout) }, set: {
                 appearance.rooms.sizes[key] = $0 == .automatic ? nil : $0
             })) {
                 ForEach(StationRoomSize.allCases, id: \.self) { size in
                     Text(size == .automatic ? "Auto" : size.rawValue.capitalized)
                         .tag(size).disabled(size == .compact && !layout.soloSpace)
                 }
-            }.pickerStyle(.segmented).labelsHidden()
+            }.pickerStyle(.segmented)
                 .help("Auto fits the team. Compact holds one desk. Spacious adds a lounge or terrace.")
+            if showsExtension {
+                Picker("Side room", selection: Binding(get: {
+                    appearance.forcedSide?.rawValue ?? appearance.rooms.sides[key] ?? ""
+                }, set: { appearance.rooms.sides[key] = $0.isEmpty ? nil : $0 })) {
+                    Text("Auto · " + (decision.theme.extensionRoom == .annex ? "Coffee lounge" : "Garden terrace")).tag("")
+                    Text("Coffee lounge").tag(StationAsset.annex.rawValue)
+                    Text("Garden terrace").tag(StationAsset.terrace.rawValue)
+                }.controlSize(.small)
+            }
             if appearance.size(for: layout) == .compact && !layout.soloSpace {
                 Text("Using Standard until only one desk is needed.").foregroundStyle(.secondary)
             }

@@ -57,6 +57,26 @@ struct StationRoomSizeTests {
         }
     }
 
+    @Test @MainActor func sideChoiceIsScopedAndOnlyAppliesToSpaciousRooms() throws {
+        let prefs = StationAppearance(defaults: nil)
+        let roster = WorkshopDemo.agents(step: 0, now: Date())
+        let index = StationDeskIndex(roster)
+        let project = try #require(index.projects.first)
+        let key = StationRoomPolicy.key(project.path)
+        let layout = StationLayout(projects: index.projects, path: project.path, page: 0)
+        prefs.rooms.sizes[key] = .spacious
+        prefs.rooms.pinned[key] = StationAsset.loft.rawValue
+        func configured() -> StationLayout { prefs.apply(layout, selected: nil, at: Date()) }
+        #expect(configured().sideRoom == .annex)
+        prefs.rooms.sides[key] = StationAsset.terrace.rawValue
+        #expect(configured().sideRoom == .terrace)
+        prefs.rooms.sizes[key] = .standard
+        #expect(configured().sideRoom == nil)
+        prefs.rooms.sizes[key] = .spacious
+        #expect(configured().sideRoom == .terrace)
+        #expect(prefs.apply(room(1), selected: nil, at: Date()).roomSize == .compact)
+    }
+
     @Test func fitAndPickingAgreeAtEveryAngleAndAspectRatio() {
         let sizes = [CGSize(width: 350, height: 550), CGSize(width: 860, height: 620), CGSize(width: 1120, height: 410)]
         for requested in [StationRoomSize.compact, .standard, .spacious] {
