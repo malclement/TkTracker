@@ -72,11 +72,11 @@ struct StationGeometryTests {
             let volume = try #require(geometry.volumes[room])
             #expect(volume.textureType == .type3D && volume.width == 14 && volume.height == 6 && volume.depth == 36)
             let part = try #require(geometry.parts[room.rawValue])
-            try #require(map.width == 1024 && map.height == 1024 && map.pixelFormat == .rgba8Unorm)
-            var rgba = [UInt8](repeating: 0, count: 1024 * 1024 * 4)
+            try #require(map.width == 1024 && (5...1024).contains(map.height) && map.pixelFormat == .rgba8Unorm)
+            var rgba = [UInt8](repeating: 0, count: 1024 * map.height * 4)
             rgba.withUnsafeMutableBytes { bytes in
                 map.getBytes(bytes.baseAddress!, bytesPerRow: 4096,
-                             from: MTLRegionMake2D(0, 0, 1024, 1024), mipmapLevel: 0)
+                             from: MTLRegionMake2D(0, 0, 1024, map.height), mipmapLevel: 0)
             }
             #expect(Array(rgba.prefix(4)) == [0, 0, 0, 255])
             let probeCount = 14 * 6 * 9
@@ -90,7 +90,7 @@ struct StationGeometryTests {
                 let rect = (0..<4).map { uv[$0] * 1024 - 0.5 }
                 if rect.allSatisfy({ $0 == 0 }) { continue }
                 guard rect.allSatisfy({ (2...1021).contains($0) && $0 == $0.rounded() }),
-                      rect[0] <= rect[2], rect[1] <= rect[3] else {
+                      rect[0] <= rect[2], rect[1] <= rect[3], Int(rect[3]) + 2 < map.height else {
                     Issue.record("Invalid \(room) light chart at face \(face)")
                     return
                 }
@@ -101,5 +101,7 @@ struct StationGeometryTests {
             }
             #expect(charts > 0 && unassociated > 0, "\(room) light charts")
         }
+        let rows = geometry.maps.values.reduce(0) { $0 + $1.height }
+        #expect(rows < geometry.maps.count * 1024)
     }
 }

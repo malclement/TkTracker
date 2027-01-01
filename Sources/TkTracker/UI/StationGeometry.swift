@@ -58,8 +58,9 @@ struct StationGeometry {
             guard let url = PricingCatalog.resourceURL(named: asset.rawValue, extension: "quads", subdirectory: "Station3D")
             else { throw Failure.missing(asset.rawValue) }
             try Self.decode(Data(contentsOf: url), into: &stream, parts: &parts, asset: asset)
-            if asset != .people && asset != .workstation {
-                let light = try Self.loadMap(asset, device: device)
+            if asset != .people && asset != .workstation, let part = parts[asset.rawValue] {
+                let rows = try Self.usedRows(in: stream, part: part, asset: asset)
+                let light = try Self.loadMap(asset, rows: rows, device: device)
                 maps[asset] = light.atlas
                 volumes[asset] = light.volume
             }
@@ -73,7 +74,23 @@ struct StationGeometry {
         self.volumes = volumes
     }
 
-    private static func loadMap(_ asset: StationAsset, device: MTLDevice) throws -> (atlas: MTLTexture, volume: MTLTexture) {
+    // The baker packs charts from the top of a virtual 1024² page. Keep
+    // both dilation rows below the last texel and the reserved probe rows.
+    // Derive occupancy from UVs, not pixel values (black is valid irradiance).
+    private static func usedRows(in stream: Data, part: Part, asset: StationAsset) throws -> Int {
+        try stream.withUnsafeBytes { bytes in
+            var last: Float = 0
+            for index in part.start..<(part.start + part.count) {
+                let bottom = bytes.loadUnaligned(fromByteOffset: index * Self.stride + 60, as: Float.self)
+                guard (0...1).contains(bottom) else { throw Failure.malformed(asset.rawValue) }
+                last = max(last, bottom)
+            }
+            let rows = max(5, Int((last * 1024).rounded(.up)) + 2)
+            return min(1024, ((rows + 31) / 32) * 32)
+        }
+    }
+
+    private static func loadMap(_ asset: StationAsset, rows: Int, device: MTLDevice) throws -> (atlas: MTLTexture, volume: MTLTexture) {
         // Straight, linear RGB is reflected irradiance, alpha is visibility.
         // Drawing through a CGContext would premultiply the two quantities.
         guard let url = PricingCatalog.resourceURL(named: asset.rawValue, extension: "png", subdirectory: "Station3D"),
@@ -84,12 +101,12 @@ struct StationGeometry {
               CFDataGetLength(data) >= image.bytesPerRow * image.height, let base = CFDataGetBytePtr(data)
         else { throw Failure.malformed(asset.rawValue + ".png") }
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: image.width,
-                                                           height: image.height, mipmapped: false)
+                                                           height: rows, mipmapped: false)
         desc.storageMode = .shared
         desc.usage = .shaderRead
         guard let map = device.makeTexture(descriptor: desc) else { throw Failure.allocation }
         map.label = asset.rawValue + " · irradiance and visibility"
-        map.replace(region: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0,
+        map.replace(region: MTLRegionMake2D(0, 0, image.width, rows), mipmapLevel: 0,
                     withBytes: base, bytesPerRow: image.bytesPerRow)
         // The first four reserved rows hold diffuse transport through the
         // working area. Lay out four tightly packed 3D slabs once, on load.

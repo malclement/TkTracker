@@ -29,6 +29,7 @@ struct Projected {
     uint flags [[flat]];
 };
 constexpr sampler linearClamp(coord::normalized, filter::linear, address::clamp_to_edge);
+constexpr sampler chartFilter(coord::pixel, filter::linear, address::clamp_to_edge);
 constexpr sampler checkDepth(coord::normalized, filter::linear, address::clamp_to_edge,
                              compare_func::less_equal);
 constant ushort corners[6] = {0, 1, 2, 0, 2, 3};
@@ -338,7 +339,8 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     bool glass=family==10;
     bool mobile = v.uv.x == 0;
     float4 bake = mobile ? lightField(volume,p/f.room.y,n)
-                         : (v.flags & 256) ? wing.sample(linearClamp,v.uv) : atlas.sample(linearClamp,v.uv);
+                         : (v.flags & 256) ? wing.sample(chartFilter,v.uv*1024.0)
+                                           : atlas.sample(chartFilter,v.uv*1024.0);
     if (mobile) bake.a = mix(1.0,bake.a,0.78);
     float visibility = bake.a;
     float nv = saturate(dot(n,eye));
