@@ -15,6 +15,7 @@ struct StationRoomPreview: View {
         let path: String
         let people: [String]
         let room: StationAsset
+        let size: StationRoomSize
         let settings: StationRenderSettings
     }
 
@@ -30,7 +31,7 @@ struct StationRoomPreview: View {
         settings.pass = .beauty
         if settings.quality.traces { settings.quality = .high }
         let key = Key(path: project.path, people: cast.map { [$0.id, $0.state.rawValue, $0.tool?.rawValue ?? ""].joined(separator: "|") },
-                      room: layout.theme, settings: settings)
+                      room: layout.theme, size: layout.roomSize, settings: settings)
         return ZStack {
             Color(red: 0.065, green: 0.095, blue: 0.144)
             if let image {

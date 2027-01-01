@@ -8,7 +8,7 @@ enum StationSnapshot {
     @MainActor
     static func run(arguments: [String]) -> Int32 {
         guard let output = arguments.first, StationAppearance.shared.configure(arguments: arguments) else {
-            print("usage: --workshops-snapshot out.png [--chrome] [--follow --island N] [--agent SESSION] [--mode now|activity] [--step N] [--crowd N] [--width W --height H] [--light] [--angle N] [--zoom N] [--no-labels] [--live] [--live-count N] [--teamwork] [--moment SECONDS] [--global] [--team SESSION] [--conversation] [--reply] [--room NAME] [--quality NAME] [--lighting NAME] [--exposure EV] [--pass NAME] [--no-shadows] [--no-bloom] [--no-bounce] [--no-shafts] [--panel rooms|lighting|hours]")
+            print("usage: --workshops-snapshot out.png [--chrome] [--follow --island N] [--agent SESSION] [--mode now|activity] [--step N] [--crowd N] [--width W --height H] [--light] [--angle N] [--zoom N] [--no-labels] [--live] [--live-count N] [--teamwork] [--moment SECONDS] [--global] [--team SESSION] [--conversation] [--reply] [--room NAME] [--size automatic|compact|standard|spacious] [--quality NAME] [--lighting NAME] [--exposure EV] [--pass NAME] [--no-shadows] [--no-bloom] [--no-decor-motion] [--no-bounce] [--no-shafts] [--panel rooms|lighting|hours]")
             return 2
         }
         func arg(_ flag: String) -> String? {

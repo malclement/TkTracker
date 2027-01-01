@@ -13,6 +13,10 @@ final class StationAppearance {
     var effective: StationQuality?
     var forcedRoom: StationAsset?
     var replay = false
+    var replaySize: StationRoomSize = .standard
+    func size(for layout: StationLayout) -> StationRoomSize {
+        replay ? replaySize : rooms.sizes[StationRoomPolicy.key(layout.roomScope)] ?? .automatic
+    }
 
     init(defaults: UserDefaults? = .standard) {
         self.defaults = defaults
@@ -49,6 +53,7 @@ final class StationAppearance {
     func apply(_ base: StationLayout, selected: String?, at date: Date) -> StationLayout {
         var result = base
         result.theme = room(base, selected: selected, at: date).theme
+        result.resize(size(for: base))
         return result
     }
 
@@ -60,6 +65,12 @@ final class StationAppearance {
         func value(_ key: String) -> String? {
             guard let i = arguments.firstIndex(of: key) else { return nil }
             return arguments.indices.contains(i+1) ? arguments[i+1] : ""
+        }
+        forcedRoom = nil
+        replaySize = .standard
+        if let raw = value("--size") {
+            guard let size = StationRoomSize(rawValue: raw) else { return false }
+            replaySize = size
         }
         if let name = value("--room") {
             guard let room = StationAsset.rooms.first(where: { $0.rawValue.lowercased() == name.lowercased() }) else { return false }
@@ -81,6 +92,7 @@ final class StationAppearance {
             guard let ev = Float(name), (-2...2).contains(ev) else { return false }
             settings.exposure = ev
         }
+        settings.decorMotion = !arguments.contains("--no-decor-motion")
         settings.bloom = !arguments.contains("--no-bloom")
         settings.shadows = !arguments.contains("--no-shadows")
         settings.shafts = !arguments.contains("--no-shafts")
@@ -130,7 +142,7 @@ struct StationRoomPanel: View {
     @Bindable private var appearance = StationAppearance.shared
     private var path: String? { layout.project?.path }
     private var key: String { StationRoomPolicy.key(layout.roomScope) }
-    private var manual: StationAsset? { appearance.rooms.choice(for: layout.roomScope) }
+    private var manual: StationAsset? { appearance.forcedRoom ?? appearance.rooms.choice(for: layout.roomScope) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -160,6 +172,18 @@ struct StationRoomPanel: View {
                 Toggle("Automatic", isOn: Binding(get: { manual == nil }, set: {
                     appearance.rooms.pinned[key] = $0 ? nil : decision.theme.rawValue
                 })).toggleStyle(.switch).controlSize(.small)
+            }
+            Picker("Room size", selection: Binding(get: { appearance.size(for: layout) }, set: {
+                appearance.rooms.sizes[key] = $0 == .automatic ? nil : $0
+            })) {
+                ForEach(StationRoomSize.allCases, id: \.self) { size in
+                    Text(size == .automatic ? "Auto" : size.rawValue.capitalized)
+                        .tag(size).disabled(size == .compact && !layout.soloSpace)
+                }
+            }.pickerStyle(.segmented).labelsHidden()
+                .help("Auto fits the team. Compact holds one desk. Spacious adds a lounge or terrace.")
+            if appearance.size(for: layout) == .compact && !layout.soloSpace {
+                Text("Using Standard until only one desk is needed.").foregroundStyle(.secondary)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 12) {
                 ForEach(StationAsset.rooms, id: \.self) { (room: StationAsset) in
@@ -221,6 +245,8 @@ struct StationRoomPanel: View {
                         .disabled(!appearance.settings.shadows || appearance.effective == .performance)
                     Toggle("Bloom", isOn: $appearance.settings.bloom)
                 }
+                Toggle("Animate décor while agents work", isOn: $appearance.settings.decorMotion)
+                    .help("Pauses in quiet rooms and with Reduce Motion.")
                 Divider()
                 Picker("Inspect", selection: $appearance.settings.pass) {
                     ForEach(StationPass.allCases.filter { $0 != .rays || appearance.effective?.traces == true }, id: \.self) {

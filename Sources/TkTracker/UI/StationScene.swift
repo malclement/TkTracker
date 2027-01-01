@@ -83,6 +83,7 @@ struct StationScene: View {
         }
         .background(Color(red: 0.065, green: 0.095, blue: 0.144))
         .environment(\.colorScheme, .dark)
+        .onChange(of: layout.roomSize) { pan = .zero }
         .onChange(of: focusedPath) { reset(fit: false) }
         .onChange(of: selectedID) { reset(fit: false) }
         .onChange(of: cameraReset) { reset(fit: true) }
