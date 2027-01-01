@@ -6,7 +6,7 @@ struct PrivacyPolicy: Codable, Equatable, Sendable {
     var detailRetentionDays = 0
     static func load() -> Self {
         if PricingCatalog.isRunningTests { return Self() }
-        let d = UserDefaults(suiteName: "com.clementmalige.tktracker") ?? .standard
+        let d = UserDefaults.trackerDomain ?? .standard
         return d.data(forKey: "privacyPolicy").flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? Self()
     }
     func apply(_ digest: FileDigest, now: Date = Date()) -> FileDigest {

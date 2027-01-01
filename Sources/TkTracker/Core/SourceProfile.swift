@@ -1,5 +1,14 @@
 import Foundation
 
+extension UserDefaults {
+    /// The installed app already owns this domain. Only an unbundled CLI
+    /// or preview needs a named suite to read the same profile settings.
+    static var trackerDomain: UserDefaults? {
+        let identifier = "com.clementmalige.tktracker"
+        return Bundle.main.bundleIdentifier == identifier ? .standard : UserDefaults(suiteName: identifier)
+    }
+}
+
 struct SourceProfile: Codable, Sendable, Equatable, Identifiable {
     var id: String
     var name: String
@@ -25,7 +34,7 @@ struct SourceProfile: Codable, Sendable, Equatable, Identifiable {
         return (ScanCore(source: source, root: root, cacheURL: cache, profileId: id), HistoryArchive(source: source, url: archive))
     }
 
-    static func load(from defaults: UserDefaults = UserDefaults(suiteName: "com.clementmalige.tktracker") ?? .standard) -> [SourceProfile] {
+    static func load(from defaults: UserDefaults = .trackerDomain ?? .standard) -> [SourceProfile] {
         if let data = defaults.data(forKey: "sourceProfiles"),
            let profiles = try? JSONDecoder().decode([SourceProfile].self, from: data), !profiles.isEmpty {
             return unique(profiles)

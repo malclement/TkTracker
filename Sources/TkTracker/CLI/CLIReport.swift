@@ -135,7 +135,7 @@ enum CLIReport {
                 if flag == "--project" { filter.project = raw }
                 else if flag == "--model" { filter.model = raw }
                 else if flag == "--view" {
-                    let defaults = UserDefaults(suiteName: "com.clementmalige.tktracker") ?? .standard
+                    let defaults = UserDefaults.trackerDomain ?? .standard
                     let views = defaults.data(forKey: "savedFilters").flatMap { try? JSONDecoder().decode([ReportFilter].self, from: $0) } ?? []
                     guard let saved = views.first(where: { $0.name == raw || $0.id == raw }) else {
                         FileHandle.standardError.write(Data("unknown saved view: \(raw)\n".utf8)); return 2
@@ -224,12 +224,9 @@ enum CLIReport {
 
     /// The plan configured in the app.
     ///
-    /// Read from the app's own preferences domain rather than
-    /// `UserDefaults.standard`: a bare CLI binary has no bundle identifier, so
-    /// `standard` would be a different domain and `--json` would report no plan
-    /// while the GUI reported one.
+    /// A bare CLI binary needs the same preferences as the GUI.
     static func appPlan() -> UsagePlan {
-        guard let defaults = UserDefaults(suiteName: "com.clementmalige.tktracker") else {
+        guard let defaults = UserDefaults.trackerDomain else {
             return .none
         }
         return UsagePlan.load(from: defaults)
