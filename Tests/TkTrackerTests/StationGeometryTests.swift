@@ -66,8 +66,8 @@ struct StationGeometryTests {
     @Test func irradianceChartsKeepStraightColorAndSeparateVisibility() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
         let geometry = try StationGeometry(device: device)
-        #expect(Set(geometry.maps.keys) == Set(StationAsset.rooms))
-        for room in StationAsset.rooms {
+        #expect(Set(geometry.maps.keys) == Set(StationAsset.environments))
+        for room in StationAsset.environments {
             let map = try #require(geometry.maps[room])
             let volume = try #require(geometry.volumes[room])
             #expect(volume.textureType == .type3D && volume.width == 14 && volume.height == 6 && volume.depth == 36)
@@ -81,7 +81,9 @@ struct StationGeometryTests {
             #expect(Array(rgba.prefix(4)) == [0, 0, 0, 255])
             let probeCount = 14 * 6 * 9
             let sky = (0..<probeCount).map { rgba[4096 + 4 * $0 + 3] }
-            #expect(Set(sky).count > 40, "Variable air visibility in \(room)")
+            if StationAsset.rooms.contains(room) {
+                #expect(Set(sky).count > 40, "Variable air visibility in \(room)")
+            }
             var charts = 0, unassociated = 0
             for face in part.start..<(part.start + part.count) {
                 let uv = geometry.faces.contents().advanced(by: face * 72 + 48).assumingMemoryBound(to: Float.self)

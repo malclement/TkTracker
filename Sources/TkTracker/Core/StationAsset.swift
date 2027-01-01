@@ -10,10 +10,21 @@ enum StationAsset: String, CaseIterable {
     case studio = "Studio"
     case loft = "Loft"
     case nook = "Nook"
+    case terrace = "Terrace"
+    case annex = "Annex"
     case workstation = "Workstation"
     case people = "People"
 
-    static let rooms = allCases.filter { $0 != .workstation && $0 != .people }
+    static let environments = allCases.filter { $0 != .workstation && $0 != .people }
+    static let rooms = environments.filter { $0 != .annex && $0 != .terrace }
+
+    var extensionRoom: StationAsset {
+        switch self {
+        case .glasshouse, .harbor, .nook, .clockHall: .terrace
+        default: .annex
+        }
+    }
+
     var title: String {
         switch self {
         case .clockHall: return "Clock Hall"

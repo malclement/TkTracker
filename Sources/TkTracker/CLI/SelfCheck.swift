@@ -33,7 +33,7 @@ enum SelfCheck {
         }
         for asset in StationAsset.allCases {
             checkArt("\(asset.rawValue).usdz", asset.url)
-            let formats = StationAsset.rooms.contains(asset) ? ["quads", "png"] : ["quads"]
+            let formats = StationAsset.environments.contains(asset) ? ["quads", "png"] : ["quads"]
             for ext in formats {
                 checkArt("\(asset.rawValue).\(ext)", PricingCatalog.resourceURL(named: asset.rawValue, extension: ext, subdirectory: "Station3D"))
             }
