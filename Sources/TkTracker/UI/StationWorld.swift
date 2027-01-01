@@ -316,7 +316,7 @@ final class StationWorld {
                 if joint.name.hasPrefix("Shoe") {
                     let foot = matrix * SIMD4<Float>(0,-0.149,0.07,1)
                     let strength = max(0, 1 - foot.y / (0.32 * seat.scale))
-                    list.contacts.append([foot.x,foot.z,0.25 * seat.scale,0.63 * strength])
+                    list.contacts.append([foot.x,foot.z,0.37 * seat.scale,0.82 * strength])
                 }
             }
         }

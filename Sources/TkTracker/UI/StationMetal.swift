@@ -11,7 +11,7 @@ final class StationMetalLibrary: @unchecked Sendable {
     let geometry: StationGeometry
     let queue: MTLCommandQueue
     let depth: MTLDepthStencilState
-    let shadow, raster, sampled, output: MTLRenderPipelineState
+    let shadow, contact, raster, sampled, output: MTLRenderPipelineState
     let trace: MTLRenderPipelineState?
     let vertices: MTLComputePipelineState?
     let bright, blur: MTLComputePipelineState
@@ -41,6 +41,12 @@ final class StationMetalLibrary: @unchecked Sendable {
             descriptor.vertexFunction = lib.makeFunction(name: vertex)
             descriptor.fragmentFunction = fragment.flatMap { lib.makeFunction(name: $0) }
             descriptor.colorAttachments[0].pixelFormat = format
+            if format == .r8Unorm {
+                let channel = descriptor.colorAttachments[0]!
+                channel.isBlendingEnabled = true
+                channel.sourceRGBBlendFactor = .zero
+                channel.destinationRGBBlendFactor = .sourceColor
+            }
             descriptor.depthAttachmentPixelFormat = depth ? .depth32Float : .invalid
             descriptor.rasterSampleCount = samples
             return try device.makeRenderPipelineState(descriptor: descriptor)
@@ -50,6 +56,7 @@ final class StationMetalLibrary: @unchecked Sendable {
             return try device.makeComputePipelineState(function: function)
         }
         shadow = try pipeline(library, "shadowVertex", nil, .invalid)
+        contact = try pipeline(library, "contactVertex", "contactFragment", .r8Unorm, depth: false)
         raster = try pipeline(library, "sceneVertex", "illuminate", .rgba16Float)
         let samples = device.supportsTextureSampleCount(4) ? 4 : 1
         sampled = try pipeline(library, "sceneVertex", "illuminate", .rgba16Float, samples: samples)
@@ -73,7 +80,7 @@ final class StationMetalLibrary: @unchecked Sendable {
 final class StationTargets {
     struct Key: Equatable { let width, height, samples, shadow: Int }
     let key: Key
-    let depth, shadow, color, bright, ping: MTLTexture
+    let depth, shadow, footprint, color, bright, ping: MTLTexture
     let msaa: MTLTexture?
 
     init(device: MTLDevice, key: Key) throws {
@@ -89,6 +96,7 @@ final class StationTargets {
             image.label = label
             return image
         }
+        footprint = try texture("Movable contact visibility", .r8Unorm, 768, 512)
         shadow = try texture("Sun depth", .depth32Float, key.shadow, key.shadow)
         depth = try texture("View depth", .depth32Float, key.width, key.height, samples: key.samples, transient: true)
         color = try texture("Scene linear", .rgba16Float, key.width, key.height)

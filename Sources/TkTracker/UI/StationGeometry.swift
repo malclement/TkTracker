@@ -110,7 +110,18 @@ struct StationDrawList {
         try add("Chair", chair)
         let s = simd_length(base.columns.0)
         let table = base * SIMD4<Float>(0, 0, 0.80, 1)
-        contacts.append([table.x, table.z, 0.77 * s, 0.38])
+        contacts.append([table.x, table.z, 1.16 * s, 0.62])
+        for x: Float in [-0.728, 0.728] {
+            for z: Float in [0.501, 1.111] {
+                let leg = base * SIMD4<Float>(x,0,z,1)
+                contacts.append([leg.x, leg.z, 0.153 * s, 0.77])
+            }
+        }
+        for wheel in 0..<5 {
+            let a = (Float(wheel)+0.5) * 2 * .pi / 5
+            let foot = chair * SIMD4<Float>(0.27*sin(a),0,-0.27*cos(a),1)
+            contacts.append([foot.x,foot.z,0.12 * s,0.7])
+        }
         contacts.append([chair.columns.3.x, chair.columns.3.z, 0.34 * s, 0.46])
         if active {
             try add("ScreenContent", base)

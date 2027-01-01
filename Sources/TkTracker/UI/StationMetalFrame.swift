@@ -108,6 +108,20 @@ final class StationMetalFrame {
         shadow.setRenderPipelineState(library.shadow)
         if settings.shadows { geometry(shadow) } else { shadow.endEncoding() }
 
+        let contacts = MTLRenderPassDescriptor()
+        contacts.colorAttachments[0].texture = target.footprint
+        contacts.colorAttachments[0].loadAction = .clear
+        contacts.colorAttachments[0].storeAction = .store
+        contacts.colorAttachments[0].clearColor = MTLClearColorMake(1,1,1,1)
+        guard let contact = buffer.makeRenderCommandEncoder(descriptor: contacts) else { throw StationMetalLibrary.Failure.command }
+        if !list.contacts.isEmpty {
+            contact.label = "Dynamic floor visibility"
+            contact.setRenderPipelineState(library.contact)
+            contact.setVertexBytes(list.contacts, length: list.contacts.count * 16, index: 0)
+            contact.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: list.contacts.count)
+        }
+        contact.endEncoding()
+
         let scene = MTLRenderPassDescriptor()
         let color = scene.colorAttachments[0]!
         color.texture = target.msaa ?? target.color
@@ -133,8 +147,7 @@ final class StationMetalFrame {
         draw.setFragmentTexture(atlas, index: 1)
         draw.setFragmentBytes(uniforms, length: size, index: 0)
         draw.setFragmentBytes(list.lights, length: list.lights.count * MemoryLayout<StationLighting.Light>.stride, index: 1)
-        draw.setFragmentBytes(list.contacts.isEmpty ? [V.zero] : list.contacts,
-                              length: max(1,list.contacts.count)*16, index: 2)
+        draw.setFragmentTexture(target.footprint, index: 2)
         geometry(draw)
 
         if glow { try diffuse(buffer, target: target) }

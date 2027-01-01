@@ -163,8 +163,26 @@ float3 reflected(float3 p, float3 n, float3 dir, float3 sky, constant Frame &f,
 }
 #endif
 
+// Small world-space visibility footprints for the movable furniture and
+// articulated feet. No screen-edge holes, temporal cache or per-pixel list.
+struct Contact { float4 position [[position]]; float2 local; float strength; };
+vertex Contact contactVertex(uint i [[vertex_id]], uint j [[instance_id]],
+                              device const float4 *shapes [[buffer(0)]]) {
+    float4 shape=shapes[j];
+    float2 xy=float2((i==1 || i==2 || i==4)?1:-1,(i==0 || i==1 || i==3)?-1:1);
+    Contact v;
+    v.position=float4((shape.xy + shape.z * xy) / float2(3.0,-2.05),0,1);
+    v.local=xy;
+    v.strength=shape.w;
+    return v;
+}
+fragment half contactFragment(Contact v [[stage_in]]) {
+    float d=saturate(dot(v.local,v.local));
+    return half(1.0-v.strength*(1.0-d)*(1.0-d)*(1.0-d));
+}
+
 fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0)]],
-                          device const Light *lights [[buffer(1)]], device const float4 *contacts [[buffer(2)]],
+                          device const Light *lights [[buffer(1)]], texture2d<float> footprint [[texture(2)]],
                           depth2d<float> shadow [[texture(0)]], texture2d<float> atlas [[texture(1)]]
 #if TRACE
                           , primitive_acceleration_structure geometry [[buffer(3)]],
@@ -181,13 +199,8 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     float visibility = bake.a;
     float nv = saturate(dot(n,eye));
     float directSun = dot(n,sun)>0 && !scenery && f.sunColor.w>0 ? shade(p,n,f,shadow) : 1.0;
-    if (floorboard) {
-        for (int i=0;i<int(f.config.w);++i) {
-            float4 occluder=contacts[i];
-            float2 d=(p.xz-occluder.xy)/occluder.z;
-            visibility *= 1.0 - occluder.w * exp2(-3.2*dot(d,d));
-        }
-    }
+    float contact = floorboard ? footprint.sample(linearClamp, p.xz / float2(6.0,4.1)+0.5).r : 1.0;
+    visibility *= contact;
     if (family==1 || family==2) {
         // World-locked, band-limited grain. Preserve authored plank ends.
         float grain = p.z + p.y + 0.013*sin(p.x*7.0 + p.z*4.0);
@@ -198,7 +211,7 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     float3 direct = brdf(n,eye,sun,base,metal,rough,0.012) * f.sunColor.rgb * directSun;
     float3 front = normalize(float3(0.78,1.15,0.97));
     float3 fill = brdf(n,eye,front,base,metal,rough,0.22)*f.sky.rgb;
-    direct += fill * (actor ? 2.3 : 0.93);
+    direct += fill * (actor ? 2.3 : 0.93) * contact;
     float3 irradiance = mix(f.ground.rgb,f.sky.rgb,saturate(0.51+0.49*n.y));
     float3 bounce = bake.rgb * (0.56*f.sky.rgb+0.27*f.exterior.rgb);
     float3 indirect = base * (1.0-metal) * (irradiance*visibility * (actor ? 1.0 : 0.83) + bounce * f.controls.x * 1.3);
