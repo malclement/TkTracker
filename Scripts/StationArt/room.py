@@ -198,6 +198,8 @@ def platform(theme):
         garden_tile()
     elif theme == "Observatory":
         parquet()
+    elif theme in ("Harbor", "Lodge", "Studio", "Loft", "Nook"):
+        room_module(theme).floor()
     else:
         planks(theme)
     group("Plinth")
@@ -1117,14 +1119,33 @@ def preview(name, directory):
     b.ops.render.render(write_still=True)
 
 
+def room_module(name):
+    import importlib
+    return importlib.import_module(name.lower())
+
+
+def builders():
+    return {"ClockHall": clock_hall, "Glasshouse": glasshouse, "Archive": archive,
+            "Observatory": observatory, "Workstation": workstation,
+            "Studio": lambda: room_module("Studio").studio(),
+            "Harbor": lambda: room_module("Harbor").harbor(),
+            "Lodge": lambda: room_module("Lodge").lodge(),
+            "Loft": lambda: room_module("Loft").loft(),
+            "Nook": lambda: room_module("Nook").nook()}
+
+
 def main():
-    builders = {"ClockHall": clock_hall, "Glasshouse": glasshouse, "Archive": archive, "Observatory": observatory, "Workstation": workstation}
+    # The additional room modules import this same scene builder.
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.modules["room"] = sys.modules[__name__]
+    options = builders()
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--preview-dir", type=Path)
     cli.add_argument("--out", type=Path, default=OUT)
-    cli.add_argument("--asset", choices=builders)
+    cli.add_argument("--asset", choices=options)
     args = cli.parse_args(sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else [])
-    for name, builder in builders.items():
+    for name, builder in options.items():
         if args.asset and args.asset != name:
             continue
         reset()

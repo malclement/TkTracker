@@ -53,7 +53,7 @@ ROUGHNESS = {
     Surface.LEATHER: 0.55, Surface.SCENERY: 1.0, Surface.LAMP: 0.37,
     Surface.PIXEL: 0.27,
 }
-FLOORS = {"Parquet", "Floorboards", "ConservatoryTile"}
+FLOORS = {"Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor"}
 SKIN = {c for row in people.SKINS for c in row}
 HAIR = {c for row in people.HAIR for c in row}
 METALS = {
@@ -63,11 +63,7 @@ METALS = {
     "Orrery": {"ecb968", "597690"}, "Parquet": {"ce884e", "e3af67"},
     "Chair": {"3c495e"}, "ConservatoryTile": {"dcc490"},
 }
-BUILD = {
-    "ClockHall": room.clock_hall, "Glasshouse": room.glasshouse,
-    "Archive": room.archive, "Observatory": room.observatory,
-    "Workstation": room.workstation, "People": people.build,
-}
+BUILD = {**room.builders(), "People": people.build}
 
 
 @lru_cache(None)
@@ -76,6 +72,23 @@ def family(group, raw):
     c, _, emission = raw.partition(":")
     if c in (room.brass, room.gold) or c in METALS.get(group, ()):
         return Surface.METAL
+    if group in {"StudioSky", "HarborSky", "LodgeSky", "NookSky", "LoftSky"} and emission:
+        return Surface.SCENERY
+    if group.startswith(("StudioGlow", "HarborGlow", "LodgeGlow", "NookGlow", "LoftGlow")) and emission:
+        return Surface.LAMP
+    if group.startswith(("StudioFoam", "HarborLinen", "HarborTatami", "LodgeKilim", "LodgePillows", "NookTextile", "LoftFabric")):
+        return Surface.CLOTH
+    if group.startswith(("StudioSpeaker", "StudioVinyl", "StudioMixer")):
+        return Surface.PLASTIC
+    if group.startswith(("StudioWood", "HarborCedar", "HarborCabinet", "HarborBranches", "LodgeTimber", "LodgeLogs", "LodgeSkis",
+                         "HarborTable", "NookWood", "LoftWood")):
+        return Surface.TIMBER
+    if group.startswith(("HarborPaper", "LoftPaper")):
+        return Surface.PAPER
+    if group.startswith(("HarborPine", "LodgeTree", "NookLeaf", "LoftPlant")):
+        return Surface.LEAF
+    if group.startswith(("HarborCeramic", "HarborBasin", "NookPot", "LoftPot")):
+        return Surface.CERAMIC
     if "_" in group:  # CAST member + anatomical part
         part = group.split("_", 1)[1]
         if c in SKIN:
@@ -132,6 +145,8 @@ def attributes(group, raw, actor):
     _, metal, power = material(group, raw)
     color = bytes.fromhex(raw[:6])
     rough = ROUGHNESS[kind]
+    if group == "LodgeMasonry":
+        rough = 0.88
     if kind in (Surface.TIMBER, Surface.FLOOR, Surface.CERAMIC, Surface.METAL, Surface.LEATHER):
         rough += (sum(color) % 11 - 5) * 0.009
     flags = int(kind == Surface.SCENERY) | (2 if actor else 0) | (4 if group in FLOORS else 0)

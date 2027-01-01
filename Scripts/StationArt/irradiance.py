@@ -1,4 +1,4 @@
-"""Static diffuse illumination for the four open Workshops rooms, in Blender.
+"""Static diffuse illumination for the open Workshops rooms, in Blender.
 
 Each original box face owns a padded chart. RGB is incident diffuse light
 divided by pi for a white receiver, alpha is the fraction of unblocked sky.
@@ -19,8 +19,8 @@ import numpy as np
 
 SIDE = 1024
 PAD = 2
-ROOMS = ("Archive", "ClockHall", "Glasshouse", "Observatory")
-FLOORS = ("Parquet", "Floorboards", "ConservatoryTile")
+ROOMS = ("Archive", "ClockHall", "Glasshouse", "Observatory", "Lodge", "Harbor", "Studio", "Loft", "Nook")
+FLOORS = ("Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor")
 NEUTRAL = (0.5 / SIDE,) * 4
 
 
