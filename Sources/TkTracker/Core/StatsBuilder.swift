@@ -385,7 +385,7 @@ enum StatsBuilder {
                 if bucket.timestamp == nil { coverage.legacyRequests = coverage.legacyRequests.saturatingAdding(bucket.totals.messages) }
                 if digest.path.hasPrefix(StatsCacheImport.syntheticPath) { coverage.estimatedTokens = coverage.estimatedTokens.saturatingAdding(bucket.totals.total) }
                 byModelCost[bucket.model, default: 0] += bucketCost
-                if let branch = bucket.branch ?? (digest.records == nil ? digest.gitBranch : nil), !branch.isEmpty {
+                if let branch = digest.branch(for: bucket), !branch.isEmpty {
                     let name = Self.projectName(cwd: digest.cwd, projectDir: digest.projectDir).name
                     let key = BranchKey(project: digest.projectKey, branch: branch, name: name)
                     var b = branchAgg[key] ?? BranchAgg()
@@ -754,7 +754,7 @@ enum StatsBuilder {
         return todayCost / median
     }
 
-    private static func sessionRow(digest: FileDigest, totals: TokenTotals, cost: Double, isLive: Bool) -> SessionRow {
+    static func sessionRow(digest: FileDigest, totals: TokenTotals, cost: Double, isLive: Bool) -> SessionRow {
         let model = digest.lastModel ?? ""
         let (projectName, _) = projectName(cwd: digest.cwd, projectDir: digest.projectDir)
         return SessionRow(

@@ -149,6 +149,10 @@ struct FileDigest: Codable, Sendable, Identifiable, Equatable {
     var id: String { path }
     var title: String? { aiTitle ?? fallbackTitle }
     var accountingBuckets: [HourBucket] { records ?? buckets }
+
+    func branch(for request: HourBucket) -> String? {
+        request.branch ?? (records == nil ? gitBranch : nil)
+    }
     var projectKey: String { cwd.map { URL(fileURLWithPath: $0).standardizedFileURL.path } ?? projectDir }
 
     var totals: TokenTotals {
