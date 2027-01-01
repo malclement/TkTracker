@@ -11,6 +11,15 @@ struct StationRoomPolicy: Codable, Equatable {
     var pinned = [String: String]()
     var sides = [String: String]()
     var sizes = [String: StationRoomSize]()
+    // Optional raw names preserve earlier room settings and tolerate removed art.
+    var dayHome: String?
+    var nightHome: String?
+
+    func home(daytime: Bool) -> StationAsset {
+        if let name = daytime ? dayHome : nightHome, let room = StationAsset(rawValue: name),
+           room.collection == .home { return room }
+        return daytime ? .nook : .loft
+    }
 
     func atWork(_ date: Date, calendar: Calendar = .autoupdatingCurrent) -> Bool {
         let c = calendar.dateComponents([.weekday, .hour, .minute], from: date)
@@ -59,7 +68,7 @@ struct StationRoomPolicy: Codable, Equatable {
         }
         if personal || (enabled && !atWork(date, calendar: calendar)) {
             let daytime = (7..<18).contains(calendar.component(.hour, from: date))
-            return .init(theme: daytime ? .nook : .loft, reason: personal ? .personal : .offHours)
+            return .init(theme: home(daytime: daytime), reason: personal ? .personal : .offHours)
         }
         return .init(theme: standard, reason: path == nil ? .live : .office)
     }

@@ -328,7 +328,11 @@ struct StationRoomPanel: View {
                     }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected : [])
                 }
             }
-            Text("Automatic rooms follow your Mac’s local time. Garden Nook is used from 07:00 to 18:00 and City Loft at night. Private projects always use a home office in Automatic.")
+            Divider()
+            Text("Home offices").fontWeight(.semibold)
+            home("Day · 07:00–18:00", daytime: true)
+            home("Night · 18:00–07:00", daytime: false)
+            Text("Automatic rooms follow your Mac’s local time. Private projects use a home office even during work hours.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
             Text("Folders under private-repositories are detected locally. You can mark other projects private in Rooms.")
                 .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
@@ -339,6 +343,17 @@ struct StationRoomPanel: View {
                 appearance.rooms.enabled = true
             }
         }
+    }
+
+    private func home(_ title: String, daytime: Bool) -> some View {
+        Picker(title, selection: Binding(get: { appearance.rooms.home(daytime: daytime) }, set: { room in
+            if daytime { appearance.rooms.dayHome = room.rawValue }
+            else { appearance.rooms.nightHome = room.rawValue }
+        })) {
+            ForEach(StationAsset.Collection.home.rooms, id: \.self) { room in
+                Text(room.title).tag(room)
+            }
+        }.controlSize(.small)
     }
 
     private func time(_ title: String, _ minutes: Binding<Int>) -> some View {

@@ -17,6 +17,31 @@ struct StationRoomPolicyTests {
         Date(timeIntervalSinceReferenceDate: Double(((daysLater * 24 + hour) * 60 + minute) * 60))
     }
 
+    @Test func customHomePairPreservesPinsAndEarlierSettings() throws {
+        let earlier = StationRoomPolicy(start: 610, pinned: ["live": "Reef"])
+        let data = try JSONEncoder().encode(earlier)
+        var policy = try JSONDecoder().decode(StationRoomPolicy.self, from: data)
+        #expect(policy.start == 610 && policy.home(daytime: true) == .nook)
+        #expect(policy.home(daytime: false) == .loft)
+        policy.dayHome = "Atelier"
+        policy.nightHome = "Machiya"
+        policy = try JSONDecoder().decode(StationRoomPolicy.self, from: JSONEncoder().encode(policy))
+        func theme(_ hour: Int, _ path: String?) -> StationAsset {
+            policy.resolve(path: path, occupants: [], selected: nil, standard: .archive,
+                           date: time(hour), calendar: calendar).theme
+        }
+        #expect(theme(6, office) == .machiya)
+        #expect(theme(7, office) == .atelier)
+        #expect(theme(10, office) == .atelier)
+        #expect(theme(11, office) == .archive)
+        #expect(theme(11, personal) == .atelier)
+        #expect(theme(18, personal) == .machiya)
+        #expect(theme(18, nil) == .reef)
+        policy.dayHome = "Workstation"
+        policy.nightHome = "missing"
+        #expect(theme(8, personal) == .nook && theme(19, personal) == .loft)
+    }
+
     @Test func weekdayAndHomeOfficeBoundaries() {
         var policy = StationRoomPolicy()
         func room(_ date: Date) -> StationRoomPolicy.Decision {
