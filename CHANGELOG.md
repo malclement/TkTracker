@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.6.1] - 2027-01-01
+
+- Fixed a crash on Apple silicon when Workshops drew the first frame of a 3D room.
+- Release checks now open a hidden Workshops view with sample agents, switch room sizes and render animated frames on Macs with Metal.
+
 ## [2.6.0] - 2027-01-01
 
 - Workshops now has 15 rooms. Try **Home → Painter’s Attic** or **Kyoto House**, and **Explore → Alchemy Tower**. Watch the windmill turn, snow fall beyond the screens and a spellbook float above the shelves.
