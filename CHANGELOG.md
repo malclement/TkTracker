@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.0] - 2027-01-01
+
+- Workshops now has 15 rooms. Try **Home → Painter’s Attic** or **Kyoto House**, and **Explore → Alchemy Tower**. Watch the windmill turn, snow fall beyond the screens and a spellbook float above the shelves.
+- Under **Scene → house → Work hours**, select separate home offices for daytime and night. Existing room pins and the Monday–Friday 09:00–18:00 default are preserved.
+- Load only the occupied rows of each lighting texture. This saves about 33 MiB on the M4 benchmark with all 15 rooms.
+- Read bundled profile and privacy preferences from the app’s own settings domain.
+
 ## [2.5.1] - 2027-01-01
 
 - Open **Workshops → Scene → house → Rooms → Explore** for Reef Station, Orbit Lab and Corner Bakery. Watch fish drift past the observation window, a satellite cross the sky or steam rise from fresh bread.
