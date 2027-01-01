@@ -348,7 +348,7 @@ final class PricingCatalog: @unchecked Sendable {
     /// absolute `.build` path, which exists only there.
     ///
     /// So: probe the plausible locations, and return nil rather than trapping.
-    static func resourceURL(named name: String, extension ext: String) -> URL? {
+    static func resourceURL(named name: String, extension ext: String, subdirectory: String? = nil) -> URL? {
         let bundleName = "TkTracker_TkTracker.bundle"
         var roots: [URL] = []
         // Inside a .app: Contents/Resources.
@@ -370,12 +370,12 @@ final class PricingCatalog: @unchecked Sendable {
         for root in roots {
             let candidate = root.appendingPathComponent(bundleName)
             if let bundle = Bundle(url: candidate),
-               let url = bundle.url(forResource: name, withExtension: ext) {
+               let url = bundle.url(forResource: name, withExtension: ext, subdirectory: subdirectory) {
                 return url
             }
         }
         // Resources flattened straight into the main bundle.
-        return Bundle.main.url(forResource: name, withExtension: ext)
+        return Bundle.main.url(forResource: name, withExtension: ext, subdirectory: subdirectory)
     }
 
     private static func loadBundled() -> PricingDocument? {

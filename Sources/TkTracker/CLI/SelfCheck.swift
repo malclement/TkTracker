@@ -20,6 +20,22 @@ enum SelfCheck {
         print("bundle       \(Bundle.main.bundleURL.path)")
         print("executable   \(Bundle.main.executableURL?.path ?? "unknown")")
 
+        // macOS may spell the same container /tmp or /private/tmp.
+        // Resolve both sides before checking for an out-of-bundle fallback.
+        let bundle = Bundle.main.bundleURL.resolvingSymlinksInPath()
+        func checkArt(_ name: String, _ file: URL?) {
+            guard let url = file?.resolvingSymlinksInPath(),
+                  bundle.pathExtension != "app" || url.path.hasPrefix(bundle.path + "/") else {
+                failures.append("\(name) not reachable inside this bundle")
+                return
+            }
+            print("\(name) \(url.path)")
+        }
+        for asset in StationAsset.allCases {
+            checkArt("\(asset.rawValue).usdz", asset.url)
+        }
+        checkArt("Portraits.png", PricingCatalog.resourceURL(named: "Portraits", extension: "png", subdirectory: "Station3D"))
+
         // Pricing table: the app runs without it (compiled-in fallback), but a
         // packaged build missing it means the Makefile copy broke.
         if let url = PricingCatalog.resourceURL(named: "pricing", extension: "json") {
