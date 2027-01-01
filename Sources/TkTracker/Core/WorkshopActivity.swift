@@ -84,6 +84,8 @@ struct WorkshopAgent: Identifiable, Equatable, Sendable {
     var openedAt: Date
     var presenceConfirmed: Bool = true
     var events: [WorkshopEvent] = []
+    /// A nickname supplied by the session provider, separate from the task title.
+    var agentName: String? = nil
 
     var projectName: String { URL(fileURLWithPath: projectPath).lastPathComponent.nonEmpty ?? "Workspace" }
     var parentID: String? { parentSessionID.map { Self.key(profile: profileID, source: source, session: $0) } }
@@ -175,19 +177,31 @@ struct WorkshopPresenceReducer: Sendable {
         let incoming = Dictionary(observed.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
         for (id, old) in agents where incoming[id] == nil {
             guard enabledProfiles.contains(old.profileID) else { agents.removeValue(forKey: id); misses.removeValue(forKey: id); continue }
+            // Debounce removal, but never advertise a missing writer's previous
+            // tool or approval request as current during the grace period.
+            var unknown = old
+            unknown.presenceConfirmed = false
+            unknown.state = .unavailable
+            unknown.tool = nil
+            unknown.activity = "Waiting for a reliable session update"
+            agents[id] = unknown
             if uncertainProfiles.contains(old.profileID) {
-                var unknown = old
-                unknown.presenceConfirmed = false
-                unknown.state = .unavailable
-                unknown.activity = "Waiting for a reliable session update"
-                agents[id] = unknown
                 misses[id] = 0
             } else {
                 misses[id, default: 0] += 1
                 if misses[id, default: 0] >= 2 { agents.removeValue(forKey: id); misses.removeValue(forKey: id) }
             }
         }
-        for (id, agent) in incoming { agents[id] = agent; misses[id] = 0 }
+        for (id, var agent) in incoming {
+            if agent.state == .unavailable, agent.lastActivity == nil, let old = agents[id] {
+                agent.lastActivity = old.lastActivity
+                agent.events = old.events
+                agent.model = agent.model ?? old.model
+                agent.agentName = agent.agentName ?? old.agentName
+            }
+            agents[id] = agent
+            misses[id] = 0
+        }
         return agents.values.sorted { ($0.openedAt, $0.id) < ($1.openedAt, $1.id) }
     }
 }
