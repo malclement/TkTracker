@@ -58,6 +58,18 @@ struct StationWorldTests {
     }
 
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+    func catalogReusesSmallStillsWithoutChangingProjectThumbnails() async throws {
+        let photos = RoomPhotographer()
+        let sample = try await photos.sample(.nook)
+        let cached = try await photos.sample(.nook)
+        #expect(sample === cached)
+        #expect(sample.width == 288 && sample.height == 216)
+        let room = StationLayout(projects: [], path: nil, page: 0)
+        let overview = try await photos.image(room, settings: .init())
+        #expect(overview.width == 720 && overview.height == 540)
+    }
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
     func liveMetalRendersQualityTiersAndLightingPasses() async throws {
         let kit = try await StationKit.live.value
         let library = try #require(kit.metal)

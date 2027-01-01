@@ -347,9 +347,7 @@ struct RoomSample: View {
             else { ProgressView().controlSize(.mini) }
         }.aspectRatio(4/3, contentMode: .fit)
         .task(id: theme) {
-            var layout = StationLayout(projects: [], path: nil, page: 0)
-            layout.theme = theme
-            let photo = try? await RoomPhotographer.shared.image(layout, settings: .init(quality: .high))
+            let photo = try? await RoomPhotographer.shared.sample(theme)
             guard !Task.isCancelled else { return }
             image = photo
             failed = photo == nil

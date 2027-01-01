@@ -69,19 +69,31 @@ struct StationRoomPreview: View {
     private var world: StationWorld?
     private var tail: Task<Void, Never>?
     private var release: Task<Void, Never>?
+    // The catalog always shows the same empty, standard room. Only cache
+    // these small stills, never a project, its roster or a live camera.
+    private var samples = [StationAsset: CGImage]()
 
-    func image(_ layout: StationLayout, settings: StationRenderSettings) async throws -> CGImage {
+    func sample(_ room: StationAsset) async throws -> CGImage {
+        if let shot = samples[room] { return shot }
+        var layout = StationLayout(projects: [], path: nil, page: 0)
+        layout.theme = room
+        let shot = try await image(layout, settings: .init(quality: .high), catalog: true)
+        samples[room] = shot
+        return shot
+    }
+
+    func image(_ layout: StationLayout, settings: StationRenderSettings, catalog: Bool = false) async throws -> CGImage {
         let previous = tail
         let job = Task {
             await previous?.value
             try Task.checkCancellation()
-            return try await self.take(layout, settings: settings)
+            return try await self.take(layout, settings: settings, catalog: catalog)
         }
         tail = Task { _ = await job.result }
         return try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
     }
 
-    private func take(_ layout: StationLayout, settings: StationRenderSettings) async throws -> CGImage {
+    private func take(_ layout: StationLayout, settings: StationRenderSettings, catalog: Bool) async throws -> CGImage {
         release?.cancel()
         defer {
             release = Task { [weak self] in
@@ -91,7 +103,7 @@ struct StationRoomPreview: View {
         }
         if world == nil { world = try StationWorld(kit: await StationKit.live.value) }
         guard let world, let device = MTLCreateSystemDefaultDevice() else { throw StationKit.Failure.unavailable }
-        let width = 720, height = 540
+        let width = catalog ? 288 : 720, height = width * 3 / 4
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StationWorld.pixelFormat, width: width,
                                                          height: height, mipmapped: false)
         d.storageMode = .shared
