@@ -198,10 +198,10 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     float3 direct = brdf(n,eye,sun,base,metal,rough,0.012) * f.sunColor.rgb * directSun;
     float3 front = normalize(float3(0.78,1.15,0.97));
     float3 fill = brdf(n,eye,front,base,metal,rough,0.22)*f.sky.rgb;
-    direct += fill * (actor ? 2.55 : 1.12);
+    direct += fill * (actor ? 2.3 : 0.93);
     float3 irradiance = mix(f.ground.rgb,f.sky.rgb,saturate(0.51+0.49*n.y));
     float3 bounce = bake.rgb * (0.56*f.sky.rgb+0.27*f.exterior.rgb);
-    float3 indirect = base * (1.0-metal) * (irradiance*visibility + bounce * f.controls.x);
+    float3 indirect = base * (1.0-metal) * (irradiance*visibility * (actor ? 1.0 : 0.83) + bounce * f.controls.x * 1.3);
     float3 emission=base*strength;
     if (family==14) emission *= 2.8 * f.ground.w;
     if (family==15) emission *= 1.75;
@@ -226,7 +226,7 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     // Backlit leaf transmission and fabric sheen stay on the voxel silhouette.
     if (family==5) direct += base*f.sunColor.rgb*0.092*saturate(-dot(n,sun));
     if (family==6 || family==8) indirect += sqrt(base)*f.sky.xyz*pow5(1.0-nv)*0.25;
-    if (actor) indirect += base*float3(0.17,0.14,0.15);
+    if (actor) indirect += base*float3(0.105,0.085,0.10);
     float3 reflectionDir=reflect(-eye,n);
     float3 env=skyReflection(p,reflectionDir,rough,f);
     float rayCount=0;
@@ -246,8 +246,11 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     }
 #endif
     float3 F=fresnel(mix(float3(glass ? 0.055 : 0.04),base,metal),nv);
-    float3 specular=env * F * (1.0-rough*0.71) * visibility;
-    if (family==2 || family==4) specular*=1.33;
+    float3 specular=env * F * (1.0-rough*0.80) * visibility;
+    // The diorama is open on two sides. The large sky lobe is occluded
+    // under furniture and never substitutes for the finish's own color.
+    if (metal < 0.5 && !glass) specular *= actor ? 0.50 : 0.56;
+    if (family==2 || family==4) specular*=1.06;
     if (scenery) {
         direct=indirect=specular=0;
         emission=base * (0.34+strength)*f.exterior.rgb;
@@ -263,7 +266,7 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     if (f.controls.w>0 && f.config.x>0) {
         float span=min((2.944-p.y)/eye.y, (1.96-p.z)/eye.z);
         span=clamp(min(span,(2.96-p.x)/eye.x),0.0,4.0);
-        int count=f.config.x>2 ? 20 : (f.config.x>1 ? 12 : 7);
+        int count=f.config.x>2 ? 34 : (f.config.x>1 ? 24 : 16);
         float stepSize=span/float(count);
         float lit=0;
         for (int i=0;i<count;++i) {
@@ -275,7 +278,7 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
             float opening=saturate((f.tangent.w-abs(portal.x))*10.0)*saturate((0.93-abs(portal.y-1.79))*9.0);
             lit+=transmission*opening;
         }
-        mist = f.sunColor.rgb * f.sky.w * lit * stepSize * 0.098;
+        mist = (actor ? 0.38 : 1.0) * f.sunColor.rgb * f.sky.w * lit * stepSize * 0.023;
         color += mist;
     }
     int mode=int(f.config.y);
@@ -353,7 +356,7 @@ fragment half4 composite(float4 pos [[position]], texture2d<half> color [[textur
     bool beauty = mode==0;
     float3 matte=float3(0.065,0.095,0.144);
     float3 c = point.rgb / max(point.a,0.01);
-    if (beauty && f.controls.z>0) c += float3(bright.sample(linearClamp,uv).rgb)*0.155;
+    if (beauty && f.controls.z>0) c += float3(bright.sample(linearClamp,uv).rgb)*0.109;
     if (mode==16) {
         float l=dot(c,float3(0.2126,0.7152,0.0722))*f.controls.y;
         c=l>1.0 ? float3(1,0.18,0.02) : (l<0.015 ? float3(0.03,0.19,1) : float3(l));
