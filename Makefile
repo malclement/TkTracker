@@ -179,3 +179,4 @@ verify-appintents:
 
 smoke: verify-resources
 	TKTRACKER_NO_PRICING_OVERRIDES=1 $(APP)/Contents/MacOS/TkTracker --smoke
+	$(APP)/Contents/MacOS/TkTracker --workshops-smoke

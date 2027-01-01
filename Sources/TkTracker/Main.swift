@@ -17,6 +17,8 @@ enum Main {
             print("TkTracker \(AppVersion.current)")
         case "--smoke":
             exit(SmokeCheck.run())
+        case "--workshops-smoke":
+            exit(MainActor.assumeIsolated { StationSmoke.run() })
         case "--selfcheck":
             exit(SelfCheck.run())
 #if DEBUG
