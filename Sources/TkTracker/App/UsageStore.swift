@@ -50,6 +50,9 @@ final class UsageStore {
 
     var range: StatsRange {
         didSet {
+#if DEBUG
+            if previewing { rebuild(); return }
+#endif
             UserDefaults.standard.set(range.rawValue, forKey: "range")
             var filter = reportFilter
             filter.clearDates()
@@ -313,6 +316,17 @@ final class UsageStore {
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 
+#if DEBUG
+    private var previewing = false
+
+    func loadPreview(_ samples: [FileDigest], range: StatsRange) {
+        previewing = true
+        digests = samples
+        hasScanned = true
+        self.range = range
+    }
+#endif
+
     var menuBarTitle: String? {
         switch menuBarDisplay {
         case .icon: return nil
@@ -505,6 +519,9 @@ final class UsageStore {
         stats = StatsBuilder.build(digests: visibleDigests(), range: range, plan: plan, filter: reportFilter, profiles: profiles.filter { visibleSources.contains($0.source) })
         updateSessionRows()
         colorScale = ModelColorScale(palette: stats.modelPalette)
+#if DEBUG
+        if previewing { return }
+#endif
         trackedTodayCost = trackedTodayCostNow()
         let tracked = digests.filter { trackedSources.contains($0.source) }
         budgetProgress = BudgetAnalysis.progress(rules: budgetRules, digests: tracked)
