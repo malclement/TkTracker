@@ -76,7 +76,9 @@ struct WorkshopView: View {
             VStack(spacing: 0) {
                 header(index, compact: geo.size.width < 820)
                 Divider()
-                if index.agents.isEmpty {
+                if index.agents.isEmpty && mode == .scene && loaded && !navigation.current.overview {
+                    primary(index).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if index.agents.isEmpty {
                     emptyState
                 } else {
                     StationScopeBar(index: index, navigation: $navigation, choose: { select($0, in: index) })
@@ -93,7 +95,7 @@ struct WorkshopView: View {
                     }
                 }
                 Divider()
-                footer(index, compact: geo.size.width < 880)
+                footer(index, compact: geo.size.width < 880, width: geo.size.width)
             }
         }
         .background(StationDeskColor.base)
@@ -337,7 +339,7 @@ struct WorkshopView: View {
                                     choose: { select($0, in: index) })
     }
 
-    private func footer(_ index: StationDeskIndex, compact: Bool) -> some View {
+    private func footer(_ index: StationDeskIndex, compact: Bool, width: CGFloat) -> some View {
         HStack(spacing: compact ? 7 : 12) {
             if closedSession && !demo {
                 Button { closedSession = false } label: { Label("Session no longer visible", systemImage: "xmark.circle") }
@@ -359,7 +361,13 @@ struct WorkshopView: View {
                     Label(pinned.stationName, systemImage: "pin.fill").foregroundStyle(WorkshopState.needsInput.tint)
                 }.buttonStyle(.plain).help("\(index.assignment(for: pinned)) · \(pinned.stationActivity)")
             }
-            if mode == .scene, !navigation.current.overview, !expandedConversation, !index.projects.isEmpty {
+            if mode == .scene, !navigation.current.overview, !expandedConversation {
+                let route = navigation.current
+                let projects = index.scoped(to: route).projects
+                let page = StationLayout.page(containing: route.selection, projects: projects, path: route.path)
+                StationRoomButton(layout: StationLayout(projects: projects, path: route.path, page: page ?? route.page),
+                                  selected: route.selection, compact: width < 1030)
+                Divider().frame(height: 16)
                 cameraControls
                 Divider().frame(height: 16)
                 iconButton(navigation.labels ? "tag.fill" : "tag", navigation.labels ? "Hide scene labels" : "Show scene labels") {

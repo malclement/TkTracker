@@ -139,8 +139,10 @@ final class StationWorld {
             }
             theme = layout.theme
             path = layout.project?.path
-            for old in occupants.values { old.root.removeFromParent() }
-            occupants.removeAll()
+            if switched {
+                for old in occupants.values { old.root.removeFromParent() }
+                occupants.removeAll()
+            }
             illuminate(layout.theme)
         }
         // An empty Live room keeps the same desk as a solo room, with the
@@ -194,12 +196,13 @@ final class StationWorld {
             lamp.light.intensity = 215
             return
         }
-        let night = theme == .archive
+        let night = theme == .archive || theme == .loft || theme == .studio
         renderer.lighting.intensityExponent = night ? 2.04 : 2.32
         key.light.color = NSColor(srgbRed: 1, green: night ? 0.78 : 0.88, blue: night ? 0.63 : 0.78, alpha: 1)
         key.light.intensity = night ? 1830 : 1960
         fill.light.intensity = night ? 575 : 410
-        lamp.position = night ? [0, 1.25, -1.32] : [1.71, 1.15, -1.25]
+        let fixture = StationLighting(theme: theme, mood: .authored).fixtures(theme).first?.centre
+        lamp.position = fixture.map { [$0.x, $0.y, $0.z] } ?? [0, 1.25, -1.32]
         lamp.light.intensity = theme == .glasshouse ? 0 : night ? 380 : 140
     }
 

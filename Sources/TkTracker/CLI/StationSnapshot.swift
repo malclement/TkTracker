@@ -7,8 +7,8 @@ import SwiftUI
 enum StationSnapshot {
     @MainActor
     static func run(arguments: [String]) -> Int32 {
-        guard let output = arguments.first else {
-            print("usage: --workshops-snapshot out.png [--chrome] [--follow --island N] [--agent SESSION] [--mode now|activity] [--step N] [--crowd N] [--width W --height H] [--light] [--angle N] [--zoom N] [--no-labels] [--live] [--live-count N] [--teamwork] [--moment SECONDS] [--global] [--team SESSION] [--conversation] [--reply]")
+        guard let output = arguments.first, StationAppearance.shared.configure(arguments: arguments) else {
+            print("usage: --workshops-snapshot out.png [--chrome] [--follow --island N] [--agent SESSION] [--mode now|activity] [--step N] [--crowd N] [--width W --height H] [--light] [--angle N] [--zoom N] [--no-labels] [--live] [--live-count N] [--teamwork] [--moment SECONDS] [--global] [--team SESSION] [--conversation] [--reply] [--room NAME] [--quality NAME] [--lighting NAME] [--exposure EV] [--pass NAME] [--no-shadows] [--no-bloom] [--no-bounce] [--no-shafts] [--panel rooms|lighting|hours]")
             return 2
         }
         func arg(_ flag: String) -> String? {
@@ -17,7 +17,9 @@ enum StationSnapshot {
         }
         func number(_ flag: String, _ fallback: Int = 0) -> Int { arg(flag).flatMap(Int.init) ?? fallback }
         let overview = arguments.contains("--global")
-        let chrome = arguments.contains("--chrome") || arg("--mode") != nil || overview || arg("--team") != nil
+        let panel = arg("--panel").flatMap { ["rooms", "lighting", "hours"].firstIndex(of: $0) }
+        if arguments.contains("--panel") && panel == nil { return 2 }
+        let chrome = panel != nil || arguments.contains("--chrome") || arg("--mode") != nil || overview || arg("--team") != nil
         let size = CGSize(width: min(3200, max(260, number("--width", chrome ? 1180 : 830))),
                           height: min(2400, max(180, number("--height", chrome ? 750 : 540))))
         let light = arguments.contains("--light")
@@ -57,7 +59,16 @@ enum StationSnapshot {
         let frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
-        let host = NSHostingView(rootView: view.environment(\.colorScheme, light ? .light : .dark)
+        let content = view.overlay(alignment: .bottomTrailing) {
+            if let panel {
+                let base = StationLayout(projects: index.projects, path: room, page: 0)
+                let decision = StationAppearance.shared.room(base, selected: agent?.id, at: now)
+                StationRoomPanel(layout: base, decision: decision, tab: panel)
+                    .background(StationDeskColor.panel, in: RoundedRectangle(cornerRadius: 12))
+                    .shadow(radius: 12).padding(.trailing, 24).padding(.bottom, 46)
+            }
+        }
+        let host = NSHostingView(rootView: content.environment(\.colorScheme, light ? .light : .dark)
             .frame(width: size.width, height: size.height))
         host.frame = frame
         window.contentView = host
@@ -68,6 +79,7 @@ enum StationSnapshot {
             return nil
         }
         func ready() -> Bool {
+            if panel == 0 && RoomSample.captured.count != StationAsset.rooms.count { return false }
             if mode != .scene { return true }
             if overview {
                 let count = index.projects.first(where: { $0.path == room })?.sessions.count ?? index.projects.count

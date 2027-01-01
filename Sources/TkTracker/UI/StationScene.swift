@@ -30,8 +30,13 @@ struct StationScene: View {
     }
 
     var body: some View {
-        let layout = StationLayout(projects: projects, path: focusedPath, page: selectedPage ?? page)
-        VStack(spacing: 0) {
+        TimelineView(.everyMinute) { tick in scene(at: tick.date) }
+    }
+
+    private func scene(at date: Date) -> some View {
+        let base = StationLayout(projects: projects, path: focusedPath, page: selectedPage ?? page)
+        let layout = StationAppearance.shared.apply(base, selected: selectedID, at: date)
+        return VStack(spacing: 0) {
             GeometryReader { proxy in
                 let base = StationCamera(layout: layout, size: proxy.size, angle: cameraAngle)
                 let seat = fitted ? nil : layout.seats.first { $0.id == selectedID }
@@ -138,7 +143,8 @@ private struct StationViewport: View, Animatable {
         let people = layout.presenting(frame)
         let lens = camera.following(frame, id: following, in: layout)
         ZStack(alignment: .topLeading) {
-            StationStage(layout: layout, camera: camera, reducedMotion: reduced, following: following, visit: $visit)
+            StationStage(layout: layout, camera: camera, reducedMotion: reduced, following: following,
+                         settings: StationAppearance.shared.settings, visit: $visit)
                 .frame(width: camera.size.width, height: camera.size.height).allowsHitTesting(false)
             Color.clear.contentShape(Rectangle())
                 .gesture(SpatialTapGesture().onEnded { event in
