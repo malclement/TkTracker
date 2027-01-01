@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.5.0] - 2027-01-01
+
+- Choose among nine Workshops rooms. Fit one desk in a compact home office or add a coffee lounge or garden terrace to a spacious room.
+- Switch to Garden Nook or City Loft outside your work hours and for private projects. Set hours, weekdays and project overrides from the house button in Scene.
+- See rain, firelight, moving boats, plants and other animated details while agents work. Reduce Motion keeps the scene still.
+- Adjust lighting and inspect materials in the new Metal renderer. Ray-traced reflections are optional on supported Macs. See the [rendering guide](docs/rendering.md) for measurements and limitations.
+
 ## [2.4.0] - 2027-01-01
 
 - See active Claude Code and Codex sessions in the menu bar and open an agent directly in Workshops.
