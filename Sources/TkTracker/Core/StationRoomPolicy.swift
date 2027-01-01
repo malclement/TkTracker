@@ -9,6 +9,7 @@ struct StationRoomPolicy: Codable, Equatable {
     var days = Set(2...6)
     var privateProjects = [String: Bool]()
     var pinned = [String: String]()
+    var sides = [String: String]()
     var sizes = [String: StationRoomSize]()
 
     func atWork(_ date: Date, calendar: Calendar = .autoupdatingCurrent) -> Bool {

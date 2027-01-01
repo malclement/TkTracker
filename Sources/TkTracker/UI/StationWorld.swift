@@ -91,6 +91,7 @@ final class StationWorld {
     private var room: Entity?
     private var vacantDesk: Entity?
     private var theme: StationAsset?
+    private var sideRoom: StationAsset?
     private var roomSize: StationRoomSize = .standard
     private var path: String?
     private var occupants: [String: Occupant] = [:]
@@ -131,16 +132,17 @@ final class StationWorld {
         visits.update(layout, seconds: seconds, reduced: reducedMotion)
         self.layout = layout
         let switched = path != layout.project?.path
-        if switched || theme != layout.theme || roomSize != layout.roomSize {
+        if switched || theme != layout.theme || roomSize != layout.roomSize || sideRoom != layout.sideRoom {
+            sideRoom = layout.sideRoom
             roomSize = layout.roomSize
             room?.removeFromParent()
             if metal == nil {
                 let model = kit[layout.theme].clone(recursive: true)
                 model.scale *= roomSize.scale
-                if roomSize == .spacious {
+                if let sideRoom {
                     let container = Entity()
                     container.addChild(model)
-                    container.addChild(kit[layout.theme.extensionRoom].clone(recursive: true))
+                    container.addChild(kit[sideRoom].clone(recursive: true))
                     stage.addChild(container)
                     room = container
                 } else {
@@ -251,16 +253,16 @@ final class StationWorld {
             // room for weather, and keep the neutral pose for still captures.
             let animate = settings.decorMotion && !reducedMotion && hasMotion
             let time = animate ? Float(seconds.truncatingRemainder(dividingBy: 4096)) : 0
-            list.lights = lighting.fixtures(theme, size: roomSize, time: time)
+            list.lights = lighting.fixtures(theme, size: roomSize, side: sideRoom, time: time)
             let s = roomSize.scale
             try list.add(theme.rawValue, simd_float4x4(diagonal: [s, s, s, 1]))
-            if roomSize == .spacious { try list.add(theme.extensionRoom.rawValue) }
+            if let sideRoom { try list.add(sideRoom.rawValue) }
             if let vacantDesk {
                 try list.workstation(vacantDesk.transform.matrix, chair: vacantDesk.transform.matrix, active: false)
             }
             // Stable seat order is the GPU instance order, even during a visit.
             for seat in layout.seats { try occupants[seat.id]?.append(to: &list) }
-            try metal.draw(list, lighting: lighting, theme: theme, camera: lastLens, settings: settings, time: time,
+            try metal.draw(list, lighting: lighting, theme: theme, side: sideRoom, camera: lastLens, settings: settings, time: time,
                            output: texture, timing: timing, completion: completion)
             return
         }

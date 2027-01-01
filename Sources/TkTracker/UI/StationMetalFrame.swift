@@ -48,7 +48,7 @@ final class StationMetalFrame {
         return next
     }
 
-    func draw(_ list: StationDrawList, lighting: StationLighting, theme: StationAsset, camera: StationCamera,
+    func draw(_ list: StationDrawList, lighting: StationLighting, theme: StationAsset, side: StationAsset?, camera: StationCamera,
               settings: StationRenderSettings, time: Float, output: MTLTexture, timing: (@Sendable (Double) -> Void)?,
               completion: @escaping @Sendable () -> Void) throws {
         try prepare(list)
@@ -74,7 +74,7 @@ final class StationMetalFrame {
         let vertical = simd_cross(lighting.sun,tangent)
         let glow = settings.bloom && settings.pass == .beauty
         typealias V = SIMD4<Float>
-        let wing = camera.roomSize == .spacious
+        let wing = side != nil
         let scale = camera.roomSize.scale
         let uniforms: [V] = [
             V(camera.right,1/camera.halfWidth),
@@ -156,7 +156,7 @@ final class StationMetalFrame {
         }
         draw.setFragmentTexture(target.footprint, index: 2)
         draw.setFragmentTexture(library.geometry.volumes[theme], index: 3)
-        draw.setFragmentTexture(wing ? library.geometry.maps[theme.extensionRoom] : atlas, index: 4)
+        draw.setFragmentTexture(library.geometry.maps[side ?? theme], index: 4)
         geometry(draw)
 
         if glow { try diffuse(buffer, target: target) }

@@ -172,7 +172,7 @@ struct StationLighting {
         }
     }
 
-    func fixtures(_ theme: StationAsset, size: StationRoomSize = .standard, time: Float = 0) -> [Light] {
+    func fixtures(_ theme: StationAsset, size: StationRoomSize = .standard, side: StationAsset? = nil, time: Float = 0) -> [Light] {
         let scale = size.scale
         var lights = fixturesForRoom(theme)
         if theme == .lodge {
@@ -187,7 +187,7 @@ struct StationLighting {
             }
         } else if size == .spacious {
             let glow = V(1,0.44,0.15) * practical
-            if theme.extensionRoom == .annex {
+            if (side ?? theme.extensionRoom) == .annex {
                 lights.append(Light([3.325,2.025,-1.13], glow * 0.81, range: 2.45, radius: 0.2))
                 lights.append(Light([4.745,2.235,-1.13], glow * 0.89, range: 2.45, radius: 0.2))
             } else {

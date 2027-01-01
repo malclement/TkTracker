@@ -49,6 +49,12 @@ struct StationLayout: Equatable {
     let project: WorkshopProject?
     var theme: StationAsset
     private(set) var roomSize: StationRoomSize = .standard
+    var sideOverride: StationAsset?
+    var sideRoom: StationAsset? {
+        guard roomSize == .spacious else { return nil }
+        if sideOverride == .annex || sideOverride == .terrace { return sideOverride }
+        return theme.extensionRoom
+    }
     var soloSpace: Bool { pages == 1 && seats.count <= 1 }
     mutating func resize(_ requested: StationRoomSize) {
         switch requested {
