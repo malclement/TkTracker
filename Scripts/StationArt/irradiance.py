@@ -179,7 +179,10 @@ def bake(name, geos, output_dir):
         rings = directions[key]
         tile = np.empty((h, w, 4), dtype=np.float32)
         du, dv = u / w, v / h
-        start = p + n * 0.0002 + (du + dv) * 0.5
+        # A painted grain or tile inlay is 0.3–0.5 mm high. Starting inside
+        # that paint would cast a false dark patch as wide as a light texel.
+        bias = 0.0007 if group in FLOORS and n.z > 0.99 else 0.0002
+        start = p + n * bias + (du + dv) * 0.5
         for row in range(h):
             left = start + dv * row
             for col in range(w):
