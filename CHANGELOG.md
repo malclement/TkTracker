@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0] - 2027-01-01
+
+- See active Claude Code and Codex sessions in the menu bar and open an agent directly in Workshops.
+- Browse 3D project rooms, follow a team and watch linked agents visit each other’s desks. Use **Demo → Teamwork** to try it with sample sessions.
+- Search and copy recent conversation messages on demand. Reply through a selected Orca chat or resume a supported lead session in Terminal.
+- Stop showing a tool or request as current when TkTracker loses contact with the session.
+
 ## [2.3.3] - 2026-12-27
 
 Ad-hoc signed (not notarized): see the release notes to open it the first time.
