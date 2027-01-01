@@ -16,6 +16,7 @@ struct Frame {
     float4 sun, tangent, vertical, sunColor, sky, ground, exterior;
     float4 config;    // quality, inspection, light count, contact count
     float4 controls;  // bounce gain, exposure, bloom, shafts
+    float4 room;      // time, architecture scale, light half-span, eastward extension offset
 };
 struct Light { float4 centre, energy, normal; };
 struct Projected {
@@ -40,11 +41,75 @@ float3 encode(float3 c) {
     return select(1.055 * pow(max(0.0, c), 1.0 / 2.4) - 0.055, 12.92 * c, c <= 0.0031308);
 }
 float3 toLight(float3 p, constant Frame &f) {
-    p.y -= 1.26;
-    return float3(dot(f.tangent.xyz,p) / 4.05, dot(f.vertical.xyz,p) / 4.05,
+    p.xy -= float2(f.room.w,1.26*f.room.y);
+    return float3(dot(f.tangent.xyz,p) / f.room.z, dot(f.vertical.xyz,p) / f.room.z,
                   0.5 - dot(f.sun.xyz,p) / 10.0);
 }
 float2 texel(float2 clip) { return clip * float2(0.5,-0.5) + 0.5; }
+
+// Motion IDs come from surfaces.py. Move a whole authored voxel at once.
+// Shadows, visible faces and the reflection structure use identical positions.
+float3 animateProp(device const Quad *faces, uint index, float3 p, float time) {
+    uint kind = faces[index].surface.w >> 3;
+    if (kind == 0 || time == 0 || kind == 9) return p;
+    uint start = index - index % 6;
+    float3 c = (float3(faces[start].p[0]) + float3(faces[start+1].p[2])) * 0.5;
+    switch (kind) {
+        case 1: { // Rain against the lit skyline, hidden behind the sill at wrap.
+            float speed = 0.63 + 0.34 * sin(173.0*c.x);
+            float y = 1.12 + 1.62*fract((c.y-1.12-time*speed)/1.62);
+            p.y += y-c.y;
+            p.x += (y-c.y)*0.14;
+            break;
+        }
+        case 2: // Sleeping cat. Anchor the body to the seat.
+            p.y += max(0.0,p.y-0.541)*sin(time*2.15)*0.047;
+            break;
+        case 3: {
+            float heat = 0.16*sin(time*6.1+13.0*c.x)+0.085*sin(time*9.4-22.0*c.x);
+            p.y += (p.y-0.34)*heat;
+            break;
+        }
+        case 4: {
+            float phase = fract(time*0.62+c.x*2.19);
+            p.y += 0.54+phase*0.57-c.y;
+            p.x += 0.043*sin(phase*6.28+c.x);
+            p = mix(float3(c.x,0.54+phase*0.57,c.z),p,1.0-smoothstep(0.72,1.0,phase));
+            break;
+        }
+        case 5: // Stereo meter columns, including the peak lamps.
+            p.y += (p.y-0.989)*(0.29*sin(5.2*time+c.x*14.0)+0.19*sin(8.7*time-c.x*8.0));
+            break;
+        case 6: // Both sailboats keep their own waterline and phase.
+            p.y += 0.016*sin(time*1.6+(c.x < -0.3 ? 0.0 : 2.2));
+            break;
+        case 7: // Bend each flower along its height from the root.
+            p.x += max(0.0,p.y-0.86)*0.041*sin(2.2*time+1.9*p.x);
+            break;
+        case 8:
+            p.x += max(0.0,2.81-p.y)*0.036*sin(time*1.72+1.4*p.x);
+            break;
+        case 10: case 11: {
+            float r = time * (kind==10 ? 0.10472 : 0.008727);
+            float2 v = p.xy - float2(0,2.2);
+            p.xy = float2(0,2.2) + float2(v.x*cos(r)+v.y*sin(r),v.y*cos(r)-v.x*sin(r));
+            break;
+        }
+        case 12:
+            p.x += (p.y-0.355)*0.044*sin(time*1.82+0.9*p.y);
+            break;
+        case 13:
+            p.x += (2.79-p.y)*0.056*sin(time*1.75);
+            break;
+        case 14: { // Wisps rise and vanish above the mug.
+            float phase = fract(time*0.38 + (c.y-0.7)/0.22);
+            float3 at = float3(c.x+0.027*sin(6.28*phase),0.70+0.24*phase,c.z);
+            p = at+(p-c)*sin(pi*phase);
+            break;
+        }
+    }
+    return p;
+}
 
 vertex float4 shadowVertex(uint id [[vertex_id]], constant Frame &f [[buffer(0)]],
                            device const Quad *faces [[buffer(1)]], device const uint *refs [[buffer(2)]],
@@ -52,7 +117,7 @@ vertex float4 shadowVertex(uint id [[vertex_id]], constant Frame &f [[buffer(0)]
     uint ref = refs[id / 6];
     device const Quad &q = faces[ref & 0xfffff];
     if (q.surface.w & 1) return float4(3,3,3,1); // scenery behind the window
-    float3 p = (poses[ref >> 20] * float4(float3(q.p[corners[id % 6]]),1)).xyz;
+    float3 p = (poses[ref >> 20] * float4(animateProp(faces,ref & 0xfffff,float3(q.p[corners[id % 6]]),f.room.x),1)).xyz;
     return float4(toLight(p,f),1);
 }
 
@@ -64,7 +129,7 @@ vertex Projected sceneVertex(uint id [[vertex_id]], constant Frame &f [[buffer(0
     float4x4 m = poses[ref >> 20];
     ushort i = corners[id % 6];
     Projected v;
-    v.world = (m * float4(float3(q.p[i]),1)).xyz;
+    v.world = (m * float4(animateProp(faces,ref & 0xfffff,float3(q.p[i]),f.room.x),1)).xyz;
     float3 d = v.world - f.target.xyz;
     v.position = float4(dot(d,f.right.xyz) * f.right.w, dot(d,f.up.xyz) * f.up.w,
                         0.5 - dot(d,f.eye.xyz) / 24.0, 1.0);
@@ -75,6 +140,11 @@ vertex Projected sceneVertex(uint id [[vertex_id]], constant Frame &f [[buffer(0
     v.uv = float2((i==0 || i==3) ? uv.x : uv.z, i<2 ? uv.y : uv.w);
     v.material = float4(float2(q.surface.xy)/255.0, float(q.surface.z), float(q.paint.a)/32.0);
     v.flags = q.surface.w;
+    if (f.room.w > 0 && (ref >> 20) == 1) v.flags |= 256;
+    if ((q.surface.w >> 3) == 9 && f.room.x > 0) {
+        float phase = floor(float(q.p[0].x)*4.0);
+        v.material.w *= 0.91 + 0.28*sin(f.room.x*1.72 + phase*4.3);
+    }
     return v;
 }
 
@@ -89,7 +159,7 @@ constant float2 disk[] = {
 
 float shade(float3 p, float3 n, constant Frame &f, depth2d<float> depth) {
     float scale = 1.0 / depth.get_width();
-    float3 q = toLight(p + n * (scale * 8.9), f);
+    float3 q = toLight(p + n * (scale * f.room.z * 2.2), f);
     float2 uv = texel(q.xy);
     float z = q.z - 0.00024;
     if (f.config.x == 0) return depth.sample_compare(checkDepth,uv,z);
@@ -104,7 +174,7 @@ float shade(float3 p, float3 n, constant Frame &f, depth2d<float> depth) {
     // Paired samples keep the centroid near the true contact point.
     for (int i=0; i<samples; ++i) {
         float2 tap = disk[i] * radius;
-        float3 delta = (f.tangent.xyz * tap.x - f.vertical.xyz * tap.y) * 8.1;
+        float3 delta = (f.tangent.xyz * tap.x - f.vertical.xyz * tap.y) * (2.0*f.room.z);
         float dz = dot(delta,n) / max(0.22, dot(n,f.sun.xyz)) * 0.1;
         result += depth.sample_compare(checkDepth,uv + tap,z + dz);
     }
@@ -128,6 +198,7 @@ float3 brdf(float3 n, float3 v, float3 l, float3 base, float metal, float r, flo
 
 float3 skyReflection(float3 p, float3 r, float rough, constant Frame &f) {
     float3 hemisphere = mix(f.ground.xyz, f.sky.xyz, saturate(0.52 + r.y*0.52));
+    p /= f.room.y;
     float d = (-1.84 - p.z)/min(-0.002,r.z);
     float2 window = p.xy + r.xy*d;
     float blur = 0.07 + rough*rough * max(0.1,d);
@@ -142,10 +213,10 @@ float3 skyReflection(float3 p, float3 r, float rough, constant Frame &f) {
 // structure. Six vertices per face, two triangles with the same paint.
 kernel void rayVertices(uint id [[thread_position_in_grid]], device const Quad *faces [[buffer(0)]],
                         device const uint *refs [[buffer(1)]], device const float4x4 *poses [[buffer(2)]],
-                        device packed_float3 *positions [[buffer(3)]]) {
+                        device packed_float3 *positions [[buffer(3)]], constant float &clock [[buffer(4)]]) {
     uint ref = refs[id/6];
     device const Quad &q = faces[ref & 0xfffff];
-    positions[id] = (poses[ref>>20] * float4(float3(q.p[corners[id%6]]),1)).xyz;
+    positions[id] = (poses[ref>>20] * float4(animateProp(faces,ref & 0xfffff,float3(q.p[corners[id%6]]),clock),1)).xyz;
 }
 float3 reflected(float3 p, float3 n, float3 dir, float3 sky, constant Frame &f,
                  primitive_acceleration_structure geometry, device const Quad *faces, device const uint *refs) {
@@ -198,7 +269,7 @@ float4 lightField(texture3d<float> volume, float3 p, float3 n) {
 [[early_fragment_tests]]
 fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0)]],
                           device const Light *lights [[buffer(1)]], texture2d<float> footprint [[texture(2)]],
-                          texture3d<float> volume [[texture(3)]],
+                          texture3d<float> volume [[texture(3)]], texture2d<float> wing [[texture(4)]],
                           depth2d<float> shadow [[texture(0)]], texture2d<float> atlas [[texture(1)]]
 #if TRACE
                           , primitive_acceleration_structure geometry [[buffer(3)]],
@@ -212,7 +283,8 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     bool scenery=family==13;
     bool glass=family==10;
     bool mobile = v.uv.x == 0;
-    float4 bake = mobile ? lightField(volume,p,n) : atlas.sample(linearClamp,v.uv);
+    float4 bake = mobile ? lightField(volume,p/f.room.y,n)
+                         : (v.flags & 256) ? wing.sample(linearClamp,v.uv) : atlas.sample(linearClamp,v.uv);
     if (mobile) bake.a = mix(1.0,bake.a,0.78);
     float visibility = bake.a;
     float nv = saturate(dot(n,eye));
@@ -235,6 +307,7 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     float3 indirect = base * (1.0-metal) * (irradiance*visibility * (actor ? 1.0 : 0.83) + bounce * f.controls.x * 1.3);
     float3 emission=base*strength;
     if (family==14) emission *= 2.8 * f.ground.w;
+    if (((v.flags >> 3) & 31) == 3) emission *= 1.0+0.095*sin(f.room.x*6.1)+0.045*sin(f.room.x*12.7);
     if (family==15) emission *= 1.75;
     float complexity=0;
     for (int i=0;i<int(f.config.z);++i) {
@@ -295,8 +368,8 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     // same light-space occluders as surfaces, including moving characters.
     float3 mist=0;
     if (f.controls.w>0 && f.config.x>0) {
-        float span=min((2.944-p.y)/eye.y, (1.96-p.z)/eye.z);
-        span=clamp(min(span,(2.96-p.x)/eye.x),0.0,4.0);
+        float span=min((2.944*f.room.y-p.y)/eye.y, (1.96*f.room.y-p.z)/eye.z);
+        span=clamp(min(span,(2.96*f.room.y-p.x)/eye.x),0.0,4.0);
         int count=f.config.x>2 ? 34 : (f.config.x>1 ? 24 : 16);
         float stepSize=span/float(count);
         float lit=0;
@@ -304,6 +377,7 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
             float3 q=p+eye*((float(i)+0.5)*stepSize);
             float3 st=toLight(q,f);
             float transmission=shadow.sample_compare(checkDepth,texel(st.xy),st.z-0.0005);
+            q /= f.room.y;
             float travel=(q.z+1.84)/-sun.z;
             float2 portal=q.xy + travel*sun.xy;
             float opening=saturate((f.tangent.w-abs(portal.x))*10.0)*saturate((0.93-abs(portal.y-1.79))*9.0);

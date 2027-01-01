@@ -91,6 +91,7 @@ final class StationWorld {
     private var room: Entity?
     private var vacantDesk: Entity?
     private var theme: StationAsset?
+    private var roomSize: StationRoomSize = .standard
     private var path: String?
     private var occupants: [String: Occupant] = [:]
     private var lastLens: StationCamera?
@@ -130,12 +131,22 @@ final class StationWorld {
         visits.update(layout, seconds: seconds, reduced: reducedMotion)
         self.layout = layout
         let switched = path != layout.project?.path
-        if switched || theme != layout.theme {
+        if switched || theme != layout.theme || roomSize != layout.roomSize {
+            roomSize = layout.roomSize
             room?.removeFromParent()
             if metal == nil {
                 let model = kit[layout.theme].clone(recursive: true)
-                stage.addChild(model)
-                room = model
+                model.scale *= roomSize.scale
+                if roomSize == .spacious {
+                    let container = Entity()
+                    container.addChild(model)
+                    container.addChild(kit[layout.theme.extensionRoom].clone(recursive: true))
+                    stage.addChild(container)
+                    room = container
+                } else {
+                    stage.addChild(model)
+                    room = model
+                }
             }
             theme = layout.theme
             path = layout.project?.path
@@ -144,6 +155,7 @@ final class StationWorld {
                 occupants.removeAll()
             }
             illuminate(layout.theme)
+            if metal == nil { lamp.position *= roomSize.scale }
         }
         // An empty Live room keeps the same desk as a solo room, with the
         // display switched off. Never substitute a finished worker here.
@@ -235,14 +247,20 @@ final class StationWorld {
         if let metal, let library = kit.metal, let theme, let lastLens, let layout {
             let lighting = StationLighting(theme: theme, mood: settings.mood)
             var list = StationDrawList(geometry: library.geometry)
-            list.lights = lighting.fixtures(theme)
-            try list.add(theme.rawValue)
+            // Decor shares the active animation clock. Never wake a quiet
+            // room for weather, and keep the neutral pose for still captures.
+            let animate = settings.decorMotion && !reducedMotion && hasMotion
+            let time = animate ? Float(seconds.truncatingRemainder(dividingBy: 4096)) : 0
+            list.lights = lighting.fixtures(theme, size: roomSize, time: time)
+            let s = roomSize.scale
+            try list.add(theme.rawValue, simd_float4x4(diagonal: [s, s, s, 1]))
+            if roomSize == .spacious { try list.add(theme.extensionRoom.rawValue) }
             if let vacantDesk {
                 try list.workstation(vacantDesk.transform.matrix, chair: vacantDesk.transform.matrix, active: false)
             }
             // Stable seat order is the GPU instance order, even during a visit.
             for seat in layout.seats { try occupants[seat.id]?.append(to: &list) }
-            try metal.draw(list, lighting: lighting, theme: theme, camera: lastLens, settings: settings,
+            try metal.draw(list, lighting: lighting, theme: theme, camera: lastLens, settings: settings, time: time,
                            output: texture, timing: timing, completion: completion)
             return
         }

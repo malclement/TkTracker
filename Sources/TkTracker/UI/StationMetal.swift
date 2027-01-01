@@ -139,7 +139,7 @@ final class StationRays {
         self.scratch = scratch
     }
 
-    func encode(_ buffer: MTLCommandBuffer, library: StationMetalLibrary, references: MTLBuffer, poses: MTLBuffer) throws {
+    func encode(_ buffer: MTLCommandBuffer, library: StationMetalLibrary, references: MTLBuffer, poses: MTLBuffer, time: Float) throws {
         guard let pipeline = library.vertices, let compute = buffer.makeComputeCommandEncoder() else {
             throw StationMetalLibrary.Failure.command
         }
@@ -149,6 +149,8 @@ final class StationRays {
         compute.setBuffer(references, offset: 0, index: 1)
         compute.setBuffer(poses, offset: 0, index: 2)
         compute.setBuffer(positions, offset: 0, index: 3)
+        var clock = time
+        compute.setBytes(&clock, length: 4, index: 4)
         compute.dispatchThreads(MTLSize(width: vertices, height: 1, depth: 1),
                                 threadsPerThreadgroup: MTLSize(width: 128, height: 1, depth: 1))
         compute.endEncoding()

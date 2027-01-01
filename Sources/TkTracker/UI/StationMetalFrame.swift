@@ -49,7 +49,7 @@ final class StationMetalFrame {
     }
 
     func draw(_ list: StationDrawList, lighting: StationLighting, theme: StationAsset, camera: StationCamera,
-              settings: StationRenderSettings, output: MTLTexture, timing: (@Sendable (Double) -> Void)?,
+              settings: StationRenderSettings, time: Float, output: MTLTexture, timing: (@Sendable (Double) -> Void)?,
               completion: @escaping @Sendable () -> Void) throws {
         try prepare(list)
         guard let refs = references, let poses, let atlas = library.geometry.maps[theme],
@@ -74,6 +74,8 @@ final class StationMetalFrame {
         let vertical = simd_cross(lighting.sun,tangent)
         let glow = settings.bloom && settings.pass == .beauty
         typealias V = SIMD4<Float>
+        let wing = camera.roomSize == .spacious
+        let scale = camera.roomSize.scale
         let uniforms: [V] = [
             V(camera.right,1/camera.halfWidth),
             V(camera.up,Float(camera.size.width/camera.size.height)/camera.halfWidth),
@@ -83,7 +85,8 @@ final class StationMetalFrame {
             V(lighting.sky,lighting.haze), V(lighting.floor,lighting.practical),
             V(lighting.exterior, settings.mood == .overcast ? 2 : 0),
             V(quality.budget,settings.pass.id,Float(list.lights.count),Float(list.contacts.count)),
-            V(settings.indirect,exp2(settings.exposure),glow ? 1 : 0,settings.shafts && settings.shadows ? 1 : 0)
+            V(settings.indirect,exp2(settings.exposure),glow ? 1 : 0,settings.shafts && settings.shadows ? 1 : 0),
+            V(time, scale, wing ? 4.85 : 4.05 * scale, wing ? 1.07 : 0)
         ]
         let size = uniforms.count * MemoryLayout<V>.stride
         func geometry(_ encoder: MTLRenderCommandEncoder) {
@@ -97,7 +100,7 @@ final class StationMetalFrame {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: vertexCount)
             encoder.endEncoding()
         }
-        if let rays { try rays.encode(buffer, library: library, references: refs, poses: poses) }
+        if let rays { try rays.encode(buffer, library: library, references: refs, poses: poses, time: time) }
         let light = MTLRenderPassDescriptor()
         light.depthAttachment.texture = target.shadow
         light.depthAttachment.clearDepth = 1
@@ -153,6 +156,7 @@ final class StationMetalFrame {
         }
         draw.setFragmentTexture(target.footprint, index: 2)
         draw.setFragmentTexture(library.geometry.volumes[theme], index: 3)
+        draw.setFragmentTexture(wing ? library.geometry.maps[theme.extensionRoom] : atlas, index: 4)
         geometry(draw)
 
         if glow { try diffuse(buffer, target: target) }

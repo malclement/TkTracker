@@ -51,7 +51,7 @@ enum StationPass: String, CaseIterable, Codable {
 }
 
 struct StationRenderSettings: Hashable, Codable {
-    enum CodingKeys: CodingKey { case quality, mood, exposure, indirect, bloom, shafts, shadows }
+    enum CodingKeys: CodingKey { case quality, mood, exposure, indirect, bloom, shafts, shadows, decorMotion }
     var quality: StationQuality = .automatic
     var mood: StationMood = .authored
     var exposure: Float = 0
@@ -59,6 +59,7 @@ struct StationRenderSettings: Hashable, Codable {
     var bloom = true
     var shafts = true
     var shadows = true
+    var decorMotion = true
     var pass: StationPass = .beauty
 
     static func canTrace(_ device: MTLDevice) -> Bool {
@@ -171,7 +172,33 @@ struct StationLighting {
         }
     }
 
-    func fixtures(_ theme: StationAsset) -> [Light] {
+    func fixtures(_ theme: StationAsset, size: StationRoomSize = .standard, time: Float = 0) -> [Light] {
+        let scale = size.scale
+        var lights = fixturesForRoom(theme)
+        if theme == .lodge {
+            let flame: Float = 1 + 0.095 * sin(time * 6.1) + 0.045 * sin(time * 12.7)
+            lights[0].energy *= SIMD4(flame, flame, flame, 1)
+        }
+        if size == .compact {
+            for i in lights.indices {
+                lights[i].centre *= scale
+                let flux = scale * scale
+                lights[i].energy *= SIMD4(flux, flux, flux, scale)
+            }
+        } else if size == .spacious {
+            let glow = V(1,0.44,0.15) * practical
+            if theme.extensionRoom == .annex {
+                lights.append(Light([3.325,2.025,-1.13], glow * 0.81, range: 2.45, radius: 0.2))
+                lights.append(Light([4.745,2.235,-1.13], glow * 0.89, range: 2.45, radius: 0.2))
+            } else {
+                lights.append(Light([4.60 + 0.725 * sin(time * 1.75) * 0.056,2.065,-1.40],
+                                    glow * 0.54, range: 1.85, radius: 0.17))
+            }
+        }
+        return lights
+    }
+
+    private func fixturesForRoom(_ theme: StationAsset) -> [Light] {
         let color = V(1, 0.395, 0.113) * practical
         switch theme {
         case .archive:
