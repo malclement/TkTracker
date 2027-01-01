@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.5.1] - 2027-01-01
+
+- Open **Workshops → Scene → house → Rooms → Explore** for Reef Station, Orbit Lab and Corner Bakery. Watch fish drift past the observation window, a satellite cross the sky or steam rise from fresh bread.
+- Browse twelve rooms in three collections. Reopening the picker reuses small previews of empty rooms. Live project previews still reflect current activity.
+
 ## [2.5.0] - 2027-01-01
 
 - Choose among nine Workshops rooms. Fit one desk in a compact home office or add a coffee lounge or garden terrace to a spacious room.
