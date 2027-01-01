@@ -40,13 +40,12 @@ counts and API-equivalent value by account, project, branch, session and model.
 
 The menu bar, popover and dashboard also provide live activity, cache savings,
 model charts, a weekday/hour heatmap, sortable tables and session resume commands.
-The **Workshops** page shows loaded sessions as a pixel-art lot in a small
-neighbourhood: one room per session, where the lead and its subagents walk between desk,
-coffee machine and couch as their state changes. It has project filters, agent
-details and a **Needs you** strip. Rooms empty when session closure is observed;
-idle and completed turns keep their rooms. A labeled demo lets you explore the scene.
-See [workshop activity and lifecycle](docs/workshops.md) for detection limits,
-including Codex's delay between closing a tab and unloading its session.
+Open **Now** in the menu bar to see what each model is doing. Choose an agent
+to open **Workshops**, where each project has a 3D pixel-art room. Inspect a
+teammate, follow recent activity, or jump to the next request for input.
+The [Workshops guide](docs/workshops.md) covers shortcuts, demo mode and the
+limits of local session detection.
+
 Scanning is incremental. Exact token records remain archived after transcript
 cleanup and survive rescans. Older archives retain hourly timing; the app labels
 that limitation. Optional earlier Claude history comes from its aggregate stats
