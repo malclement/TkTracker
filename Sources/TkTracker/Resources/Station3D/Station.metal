@@ -1,0 +1,364 @@
+#include <metal_stdlib>
+using namespace metal;
+#if TRACE
+#include <metal_raytracing>
+using namespace raytracing;
+#endif
+
+// All lighting math is linear. Projected depth is orthographic in both maps.
+struct Quad {
+    packed_float3 p[4];
+    packed_float4 chart;
+    uchar4 paint, surface;
+};
+struct Frame {
+    float4 right, up, eye, target;
+    float4 sun, tangent, vertical, sunColor, sky, ground, exterior;
+    float4 config;    // quality, inspection, light count, contact count
+    float4 controls;  // bounce gain, exposure, bloom, shafts
+};
+struct Light { float4 centre, energy, normal; };
+struct Projected {
+    float4 position [[position]];
+    float3 world;
+    float3 n [[flat]];
+    float3 base [[flat]];
+    float2 uv;
+    float4 material [[flat]];
+    uint flags [[flat]];
+};
+constexpr sampler linearClamp(coord::normalized, filter::linear, address::clamp_to_edge);
+constexpr sampler checkDepth(coord::normalized, filter::linear, address::clamp_to_edge,
+                             compare_func::less_equal);
+constant ushort corners[6] = {0, 1, 2, 0, 2, 3};
+constant float pi = 3.14159265;
+
+float3 decode(float3 c) {
+    return select(pow((c + 0.055) / 1.055, 2.4), c / 12.92, c <= 0.04045);
+}
+float3 encode(float3 c) {
+    return select(1.055 * pow(max(0.0, c), 1.0 / 2.4) - 0.055, 12.92 * c, c <= 0.0031308);
+}
+float3 toLight(float3 p, constant Frame &f) {
+    p.y -= 1.26;
+    return float3(dot(f.tangent.xyz,p) / 4.05, dot(f.vertical.xyz,p) / 4.05,
+                  0.5 - dot(f.sun.xyz,p) / 10.0);
+}
+float2 texel(float2 clip) { return clip * float2(0.5,-0.5) + 0.5; }
+
+vertex float4 shadowVertex(uint id [[vertex_id]], constant Frame &f [[buffer(0)]],
+                           device const Quad *faces [[buffer(1)]], device const uint *refs [[buffer(2)]],
+                           device const float4x4 *poses [[buffer(3)]]) {
+    uint ref = refs[id / 6];
+    device const Quad &q = faces[ref & 0xfffff];
+    if (q.surface.w & 1) return float4(3,3,3,1); // scenery behind the window
+    float3 p = (poses[ref >> 20] * float4(float3(q.p[corners[id % 6]]),1)).xyz;
+    return float4(toLight(p,f),1);
+}
+
+vertex Projected sceneVertex(uint id [[vertex_id]], constant Frame &f [[buffer(0)]],
+                              device const Quad *faces [[buffer(1)]], device const uint *refs [[buffer(2)]],
+                              device const float4x4 *poses [[buffer(3)]]) {
+    uint ref = refs[id / 6];
+    device const Quad &q = faces[ref & 0xfffff];
+    float4x4 m = poses[ref >> 20];
+    ushort i = corners[id % 6];
+    Projected v;
+    v.world = (m * float4(float3(q.p[i]),1)).xyz;
+    float3 d = v.world - f.target.xyz;
+    v.position = float4(dot(d,f.right.xyz) * f.right.w, dot(d,f.up.xyz) * f.up.w,
+                        0.5 - dot(d,f.eye.xyz) / 24.0, 1.0);
+    float3 a = q.p[0], b = q.p[1], h = q.p[3];
+    v.n = normalize(cross((m*float4(b-a,0)).xyz, (m*float4(h-a,0)).xyz));
+    v.base = decode(float3(q.paint.rgb)/255.0);
+    float4 uv = q.chart;
+    v.uv = float2((i==0 || i==3) ? uv.x : uv.z, i<2 ? uv.y : uv.w);
+    v.material = float4(float2(q.surface.xy)/255.0, float(q.surface.z), float(q.paint.a)/32.0);
+    v.flags = q.surface.w;
+    return v;
+}
+
+// Blocker search uses light-space metres. A fixed disk prevents moving noise
+// on short sessions where there may never be another frame to accumulate.
+constant float2 disk[] = {
+    {0.146,0.135},{-0.31,0.025},{0.28,-0.32},{-0.09,0.47},
+    {-0.30,-0.46},{0.56,0.21},{-0.63,0.24},{0.30,-0.64},
+    {0.18,0.74},{-0.66,-0.42},{0.79,-0.19},{-0.52,0.72},
+    {-0.16,-0.88},{0.77,0.53},{-0.95,-0.06},{0.68,-0.73}
+};
+
+float shade(float3 p, float3 n, constant Frame &f, depth2d<float> depth) {
+    float scale = 1.0 / depth.get_width();
+    float3 q = toLight(p + n * (scale * 8.9), f);
+    float2 uv = texel(q.xy);
+    float z = q.z - 0.00024;
+    if (f.config.x == 0) return depth.sample_compare(checkDepth,uv,z);
+    float distance = 0.0, count = 0;
+    for (int i=0; i<8; ++i) {
+        float blocker = depth.sample(linearClamp,uv + disk[i] * 0.005);
+        if (blocker < z) { distance += z - blocker; count += 1; }
+    }
+    float radius = scale * 1.18 + min(0.013, f.sun.w * distance * 1.235 / max(1.0,count));
+    float result = 0;
+    int samples = f.config.x > 1 ? 16 : 10;
+    // Paired samples keep the centroid near the true contact point.
+    for (int i=0; i<samples; ++i) {
+        float2 tap = disk[i] * radius;
+        float3 delta = (f.tangent.xyz * tap.x - f.vertical.xyz * tap.y) * 8.1;
+        float dz = dot(delta,n) / max(0.22, dot(n,f.sun.xyz)) * 0.1;
+        result += depth.sample_compare(checkDepth,uv + tap,z + dz);
+    }
+    return result / float(samples);
+}
+
+float pow5(float t) { float s=t*t; return s*s*t; }
+float3 fresnel(float3 f0, float c) { return f0 + (1.0-f0) * pow5(1.0-saturate(c)); }
+float3 brdf(float3 n, float3 v, float3 l, float3 base, float metal, float r, float width) {
+    float nv = max(dot(n,v),0.002), nl = saturate(dot(n,l));
+    float3 h = normalize(v+l);
+    float nh = saturate(dot(n,h)), vh = saturate(dot(v,h));
+    float a = min(1.0, r*r + width);
+    float aa = a*a;
+    float denominator = nh*nh*(aa-1.0)+1.0;
+    float D = aa / max(0.00001,pi*denominator*denominator);
+    float V = 0.5 / max(0.0001,nl*sqrt(nv*nv*(1.0-aa)+aa) + nv*sqrt(nl*nl*(1.0-aa)+aa));
+    float3 F = fresnel(mix(float3(0.04),base,metal),vh);
+    return nl * ((1.0-F)*base*(1.0-metal)/pi + F*D*V);
+}
+
+float3 skyReflection(float3 p, float3 r, float rough, constant Frame &f) {
+    float3 hemisphere = mix(f.ground.xyz, f.sky.xyz, saturate(0.52 + r.y*0.52));
+    float d = (-1.84 - p.z)/min(-0.002,r.z);
+    float2 window = p.xy + r.xy*d;
+    float blur = 0.07 + rough*rough * max(0.1,d);
+    float mask = 1.0-smoothstep(-blur,blur,max(abs(window.x)-f.tangent.w,abs(window.y-1.79)-0.93));
+    mask *= smoothstep(0.02,0.15,-r.z);
+    float3 light = mix(f.exterior.xyz, f.sunColor.xyz,0.32);
+    return hemisphere * 0.65 + mask * light * (1.0-0.7*rough);
+}
+
+#if TRACE
+// The same face stream feeds both the raster draws and the acceleration
+// structure. Six vertices per face, two triangles with the same paint.
+kernel void rayVertices(uint id [[thread_position_in_grid]], device const Quad *faces [[buffer(0)]],
+                        device const uint *refs [[buffer(1)]], device const float4x4 *poses [[buffer(2)]],
+                        device packed_float3 *positions [[buffer(3)]]) {
+    uint ref = refs[id/6];
+    device const Quad &q = faces[ref & 0xfffff];
+    positions[id] = (poses[ref>>20] * float4(float3(q.p[corners[id%6]]),1)).xyz;
+}
+float3 reflected(float3 p, float3 n, float3 dir, float3 sky, constant Frame &f,
+                 primitive_acceleration_structure geometry, device const Quad *faces, device const uint *refs) {
+    ray query(p + n*0.0025,dir,0.002,9.0);
+    intersector<triangle_data> tracer;
+    tracer.assume_geometry_type(geometry_type::triangle);
+    tracer.force_opacity(forced_opacity::opaque);
+    auto hit = tracer.intersect(query,geometry);
+    if (hit.type == intersection_type::none) return sky;
+    device const Quad &surface = faces[refs[hit.primitive_id / 2] & 0xfffff];
+    float3 base = decode(float3(surface.paint.rgb)/255.0);
+    float power = float(surface.paint.a)/32.0;
+    return base * (surface.surface.z == 13 ? f.exterior.xyz * (0.32+power)
+                                              : f.sky.xyz * 0.85 + power * 1.8);
+}
+#endif
+
+fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0)]],
+                          device const Light *lights [[buffer(1)]], device const float4 *contacts [[buffer(2)]],
+                          depth2d<float> shadow [[texture(0)]], texture2d<float> atlas [[texture(1)]]
+#if TRACE
+                          , primitive_acceleration_structure geometry [[buffer(3)]],
+                          device const Quad *faces [[buffer(4)]], device const uint *refs [[buffer(5)]]
+#endif
+                          ) {
+    float3 p=v.world, n=v.n, eye=f.eye.xyz, sun=f.sun.xyz, base=v.base;
+    float rough=v.material.x, metal=v.material.y, strength=v.material.w;
+    int family=int(v.material.z);
+    bool actor=(v.flags & 2)!=0, floorboard=(v.flags & 4)!=0;
+    bool scenery=family==13;
+    bool glass=family==10;
+    float4 bake = atlas.sample(linearClamp,v.uv);
+    float visibility = bake.a;
+    float nv = saturate(dot(n,eye));
+    float directSun = dot(n,sun)>0 && !scenery && f.sunColor.w>0 ? shade(p,n,f,shadow) : 1.0;
+    if (floorboard) {
+        for (int i=0;i<int(f.config.w);++i) {
+            float4 occluder=contacts[i];
+            float2 d=(p.xz-occluder.xy)/occluder.z;
+            visibility *= 1.0 - occluder.w * exp2(-3.2*dot(d,d));
+        }
+    }
+    if (family==1 || family==2) {
+        // World-locked, band-limited grain. Preserve authored plank ends.
+        float grain = p.z + p.y + 0.013*sin(p.x*7.0 + p.z*4.0);
+        float micro = sin(grain*234.0 + sin(grain*82.0))*saturate(1.0-fwidth(grain)*81.0);
+        base *= 1.0 + micro*0.042;
+        rough += micro*0.031;
+    }
+    float3 direct = brdf(n,eye,sun,base,metal,rough,0.012) * f.sunColor.rgb * directSun;
+    float3 front = normalize(float3(0.78,1.15,0.97));
+    float3 fill = brdf(n,eye,front,base,metal,rough,0.22)*f.sky.rgb;
+    direct += fill * (actor ? 2.55 : 1.12);
+    float3 irradiance = mix(f.ground.rgb,f.sky.rgb,saturate(0.51+0.49*n.y));
+    float3 bounce = bake.rgb * (0.56*f.sky.rgb+0.27*f.exterior.rgb);
+    float3 indirect = base * (1.0-metal) * (irradiance*visibility + bounce * f.controls.x);
+    float3 emission=base*strength;
+    if (family==14) emission *= 2.8 * f.ground.w;
+    if (family==15) emission *= 1.75;
+    float complexity=0;
+    for (int i=0;i<int(f.config.z);++i) {
+        Light lamp=lights[i];
+        float3 delta=lamp.centre.xyz-p;
+        float dd=dot(delta,delta);
+        float edge=dd/(lamp.centre.w*lamp.centre.w);
+        if (edge>=1.0) continue;
+        float3 l=delta*rsqrt(max(dd,0.0001));
+        float window=saturate(1.0-edge*edge);
+        float radius=lamp.energy.w;
+        float falloff=window*window/(dd+radius*radius);
+        if (dot(lamp.normal.xyz,lamp.normal.xyz)>0.5)
+            falloff *= saturate(-dot(lamp.normal.xyz,l)*1.25);
+        float3 energy=lamp.energy.xyz*falloff;
+        direct += brdf(n,eye,l,base,metal,rough,0.16)*energy;
+        if (family==7 || family==5) direct += base*energy*saturate(0.25-abs(dot(n,l)))*0.08;
+        complexity += 1;
+    }
+    // Backlit leaf transmission and fabric sheen stay on the voxel silhouette.
+    if (family==5) direct += base*f.sunColor.rgb*0.092*saturate(-dot(n,sun));
+    if (family==6 || family==8) indirect += sqrt(base)*f.sky.xyz*pow5(1.0-nv)*0.25;
+    if (actor) indirect += base*float3(0.17,0.14,0.15);
+    float3 reflectionDir=reflect(-eye,n);
+    float3 env=skyReflection(p,reflectionDir,rough,f);
+    float rayCount=0;
+#if TRACE
+    if ((metal>0.5 || glass || floorboard || family==4) && !scenery) {
+        float3 right=normalize(cross(reflectionDir,abs(reflectionDir.y)>0.9 ? float3(1,0,0) : float3(0,1,0)));
+        float3 up=cross(reflectionDir,right);
+        int count=f.config.x>2 ? 5 : 1;
+        float3 sum=0;
+        for (int s=0; s<count; ++s) {
+            float2 t = s==0 ? float2(0) : disk[s]*rough*rough*0.8;
+            float3 r=normalize(reflectionDir+right*t.x+up*t.y);
+            sum += reflected(p,n,r,env,f,geometry,faces,refs);
+        }
+        env=mix(env,sum/float(count),saturate(1.1-1.16*rough));
+        rayCount=float(count);
+    }
+#endif
+    float3 F=fresnel(mix(float3(glass ? 0.055 : 0.04),base,metal),nv);
+    float3 specular=env * F * (1.0-rough*0.71) * visibility;
+    if (family==2 || family==4) specular*=1.33;
+    if (scenery) {
+        direct=indirect=specular=0;
+        emission=base * (0.34+strength)*f.exterior.rgb;
+        if (f.exterior.w==2) {
+            float luma=dot(emission,float3(0.2126,0.7152,0.0722));
+            emission=mix(emission,luma*float3(0.82,0.97,1.22),0.68);
+        }
+    }
+    float3 color=direct+indirect+emission+specular;
+    // Integrate in-scattering only inside the open room. Fixed taps use the
+    // same light-space occluders as surfaces, including moving characters.
+    float3 mist=0;
+    if (f.controls.w>0 && f.config.x>0) {
+        float span=min((2.944-p.y)/eye.y, (1.96-p.z)/eye.z);
+        span=clamp(min(span,(2.96-p.x)/eye.x),0.0,4.0);
+        int count=f.config.x>2 ? 20 : (f.config.x>1 ? 12 : 7);
+        float stepSize=span/float(count);
+        float lit=0;
+        for (int i=0;i<count;++i) {
+            float3 q=p+eye*((float(i)+0.5)*stepSize);
+            float3 st=toLight(q,f);
+            float transmission=shadow.sample_compare(checkDepth,texel(st.xy),st.z-0.0005);
+            float travel=(q.z+1.84)/-sun.z;
+            float2 portal=q.xy + travel*sun.xy;
+            float opening=saturate((f.tangent.w-abs(portal.x))*10.0)*saturate((0.93-abs(portal.y-1.79))*9.0);
+            lit+=transmission*opening;
+        }
+        mist = f.sunColor.rgb * f.sky.w * lit * stepSize * 0.098;
+        color += mist;
+    }
+    int mode=int(f.config.y);
+    switch (mode) {
+        case 1: color=base; break;
+        case 2: color=n*0.5+0.5; break;
+        case 3: color=rough; break;
+        case 4: color=metal; break;
+        case 5: color=0.46+0.42*cos(float(family)*2.39996+float3(0,2.1,4.2)); break;
+        case 6: color=direct; break;
+        case 7: color=indirect; break;
+        case 8: color=visibility; break;
+        case 9: color=directSun*saturate(dot(n,sun)); break;
+        case 11: color=emission; break;
+        case 12: color=specular; break;
+        case 13: color=saturate(0.5-dot(p-f.target.xyz,f.eye.xyz)/8.2); break;
+        case 14: color=mix(float3(0.01,0.08,0.3),float3(1,0.42,0.03),complexity/4.0); break;
+        case 15: color=mist*7.0; break;
+        case 17: color=float3(rayCount/5.0,rayCount>0?0.35:0.0,0); break;
+    }
+    return half4(half3(clamp(color,0.0,32.0)),1);
+}
+
+vertex float4 fullScreen(uint i [[vertex_id]]) {
+    return float4(i==1 ? 3.0 : -1.0, i==2 ? 3.0 : -1.0, 0,1);
+}
+
+kernel void brightPass(texture2d<half,access::sample> input [[texture(0)]],
+                       texture2d<half,access::write> blurred [[texture(1)]], uint2 id [[thread_position_in_grid]]) {
+    float2 uv=(float2(id)+0.5)/float2(blurred.get_width(),blurred.get_height());
+    float2 d=1.0/float2(input.get_width(),input.get_height());
+    half3 glow=0;
+    for (int i=0;i<4;i++) {
+        float2 offset=float2((i&1)?1:-1,(i&2)?1:-1);
+        half3 c=input.sample(linearClamp,uv+d*offset).rgb;
+        half peak=max(c.x,max(c.y,c.z));
+        glow+=c*smoothstep(0.82h,1.95h,peak);
+    }
+    blurred.write(half4(glow*0.25h,1),id);
+}
+
+kernel void diffuseGlow(texture2d<half,access::sample> input [[texture(0)]],
+                        texture2d<half,access::write> output [[texture(1)]],
+                        constant float2 &axis [[buffer(0)]], uint2 id [[thread_position_in_grid]]) {
+    float2 uv=(float2(id)+0.5)/float2(input.get_width(),input.get_height());
+    half4 glow=input.sample(linearClamp,uv)*0.20h;
+    for (int i=0; i<3; ++i) {
+        float2 d = axis * (1.38+2.0*i);
+        half w = i==0 ? 0.245h : (i==1 ? 0.12h : 0.035h);
+        glow += (input.sample(linearClamp,uv+d)+input.sample(linearClamp,uv-d))*w;
+    }
+    output.write(glow,id);
+}
+
+// Neutral shoulder keyed on the brightest component. Preserves hue through
+// the roll-off and gradually restores white for very bright lamp filaments.
+float3 display(float3 x) {
+    float peak=max(x.r,max(x.g,x.b));
+    const float start=0.56;
+    if (peak<=start) return x;
+    float t=peak-start;
+    float compressed=start+(1.0-start)*t/(t+1.0-start);
+    float3 c=x*(compressed/peak);
+    return mix(c,float3(compressed),0.44*(1.0-exp(-0.49*(peak-compressed))));
+}
+
+fragment half4 composite(float4 pos [[position]], texture2d<half> color [[texture(0)]],
+                         texture2d<half> bright [[texture(1)]], depth2d<float> depth [[texture(2)]],
+                         constant Frame &f [[buffer(0)]]) {
+    uint2 xy=uint2(pos.xy);
+    float2 uv=pos.xy/float2(color.get_width(),color.get_height());
+    float4 point=float4(color.read(xy));
+    int mode=int(f.config.y);
+    if (mode==10) return half4(half3(1-depth.sample(linearClamp,uv)),1);
+    bool beauty = mode==0;
+    float3 matte=float3(0.065,0.095,0.144);
+    float3 c = point.rgb / max(point.a,0.01);
+    if (beauty && f.controls.z>0) c += float3(bright.sample(linearClamp,uv).rgb)*0.155;
+    if (mode==16) {
+        float l=dot(c,float3(0.2126,0.7152,0.0722))*f.controls.y;
+        c=l>1.0 ? float3(1,0.18,0.02) : (l<0.015 ? float3(0.03,0.19,1) : float3(l));
+    }
+    if (beauty || mode==6 || mode==7 || mode==11 || mode==12)
+        c=display(c*f.controls.y);
+    return half4(half3(mix(matte,encode(saturate(c)),point.a)),1);
+}
