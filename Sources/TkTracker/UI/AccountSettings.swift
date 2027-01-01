@@ -77,16 +77,13 @@ struct AccountsCard: View {
     var body: some View {
         let accounts = store.stats.accounts
         VStack(alignment: .leading, spacing: 12) {
-            Eyebrow(text: "Accounts & quotas", icon: "person.crop.rectangle.stack")
-            // Side by side up to three: each account is short, and stacking them
-            // turned one card into the tallest thing on the page.
-            HStack(alignment: .top, spacing: 16) {
-                ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
-                    if index > 0 && accounts.count <= 3 { Divider() }
+            SettingsHeading(title: "Accounts & quotas", pane: .accounts)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 248), spacing: 24, alignment: .topLeading)],
+                      alignment: .leading, spacing: 20) {
+                ForEach(accounts) { account in
                     accountColumn(account)
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
@@ -106,14 +103,14 @@ struct AccountsCard: View {
             if account.monthlyPayment > 0 {
                 Text("\(Format.money(account.rollingValue)) API value in 30 days")
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             if let quota = store.quotaSnapshots[account.id], !quota.windows.isEmpty {
                 ForEach(quota.windows) { window in quotaRow(window) }
                 HStack(spacing: 5) {
                     Text("\(quota.origin) · \(Format.timeAgo(quota.observedAt))")
                         .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                     if quota.isStale() {
                         Chip(text: "stale", tint: Theme.warning, icon: "clock.arrow.circlepath")
                     }
@@ -121,7 +118,7 @@ struct AccountsCard: View {
             } else {
                 Text("No observed quota yet")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
             if let weekly = account.weekly {
                 estimate("Estimated rolling 7d", weekly)
@@ -148,7 +145,7 @@ struct AccountsCard: View {
                  ? "Resets " + window.resetsAt.formatted(date: .abbreviated, time: .shortened)
                  : "Reset passed — refresh needed")
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(window.label)

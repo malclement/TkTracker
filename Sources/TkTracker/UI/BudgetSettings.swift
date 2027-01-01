@@ -5,6 +5,17 @@ struct BudgetSettings: View {
     var body: some View {
         @Bindable var store = store
         Form {
+            Section("Daily budget") {
+                TextField(
+                    "Daily budget (USD)",
+                    value: $store.dailyBudget,
+                    format: .number.precision(.fractionLength(0...2))
+                )
+                Text("Set zero to disable alerts. You’ll get one notification per day when tracked usage across all sources crosses the limit.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Monthly budgets") {
                 Text("Budgets measure API-equivalent value across tracked profiles. Subscription payments remain separate.").font(.caption).foregroundStyle(.secondary)
                 ForEach($store.budgetRules) { $rule in
@@ -35,7 +46,7 @@ struct BudgetsCard: View {
     var body: some View {
         if !store.budgetProgress.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Eyebrow(text: "Monthly budgets", icon: "gauge.with.needle")
+                SettingsHeading(title: "Monthly budgets", pane: .budgets)
                 ForEach(store.budgetProgress) { progress in
                     let tint = progress.fraction >= 1
                         ? Theme.critical

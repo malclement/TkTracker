@@ -154,6 +154,7 @@ final class UsageStore {
     var reportFilter = ReportFilter() { didSet { rebuild() } }
     var savedFilters: [ReportFilter] = []
     var selectedSession: String?
+    var settingsPane: SettingsPane = .general
     var budgetRules: [BudgetRule] = [] {
         didSet {
             if let data = try? JSONEncoder().encode(budgetRules) { UserDefaults.standard.set(data, forKey: "budgetRules") }

@@ -1,19 +1,53 @@
 import SwiftUI
 import AppKit
 
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case general, accounts, budgets, pricing, privacy, advanced
+
+    var id: String { rawValue }
+    var title: String { self == .privacy ? "History & privacy" : rawValue.capitalized }
+    var icon: String {
+        switch self {
+        case .general: "gearshape"
+        case .accounts: "person.crop.circle"
+        case .budgets: "gauge.with.needle"
+        case .pricing: "tag"
+        case .privacy: "lock"
+        case .advanced: "wrench.and.screwdriver"
+        }
+    }
+}
+
 struct SettingsView: View {
     @Environment(UsageStore.self) private var store
 
     var body: some View {
-        TabView {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
-            AccountSettings().tabItem { Label("Accounts", systemImage: "creditcard") }
-            BudgetSettings().tabItem { Label("Budgets", systemImage: "chart.pie") }
-            PricingSettings().tabItem { Label("Pricing", systemImage: "tag") }
-            AdvancedSettings().tabItem { Label("Advanced", systemImage: "wrench.and.screwdriver") }
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(SettingsPane.allCases) { pane in
+                    SidebarDestination(title: pane.title, icon: pane.icon, selected: pane == store.settingsPane) {
+                        store.settingsPane = pane
+                    }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 10).padding(.top, 14)
+            .frame(width: 184).background(Theme.rail)
+            Divider()
+            VStack(alignment: .leading, spacing: 0) {
+                Text(store.settingsPane.title).font(.title2.bold()).padding(.horizontal, 20).frame(height: 50)
+                Divider()
+                switch store.settingsPane {
+                case .general: GeneralSettings()
+                case .accounts: AccountSettings()
+                case .budgets: BudgetSettings()
+                case .pricing: PricingSettings()
+                case .privacy: PrivacySettings()
+                case .advanced: AdvancedSettings()
+                }
+            }
         }
-        .frame(width: 650, height: 660)
-        .onAppear { NSApp.activate() }
+        .frame(width: 790, height: 610)
     }
 }
 
@@ -40,7 +74,7 @@ private struct GeneralSettings: View {
                     path: store.codexDataRoot.path,
                     exists: store.codexDataDirExists
                 )
-                Text("When both are on, the popover and dashboard get a filter to view either source or both together. Turning a source off hides it and stops scanning; its history returns when re-enabled.")
+                Text("Turn a source off to pause scanning and hide its history. Turn it back on to restore the history.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -54,22 +88,11 @@ private struct GeneralSettings: View {
                 .pickerStyle(.inline)
             }
 
-            Section("Budget") {
-                TextField(
-                    "Daily budget (USD)",
-                    value: $store.dailyBudget,
-                    format: .number.precision(.fractionLength(0...2))
-                )
-                Text("0 disables. When today's cost crosses the budget, the menu bar icon switches to a warning and you get one notification per day (permission is requested the first time). The budget watches all tracked sources, regardless of the view filter.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
             Section("General") {
                 Toggle("Launch at login", isOn: $store.launchAtLogin)
                 VStack(alignment: .leading, spacing: 3) {
                     Toggle("Include pre-cleanup history (estimated)", isOn: $store.includeHistory)
-                    Text("Claude Code deletes transcripts after ~30 days. Its aggregate stats survive; TkTracker uses them to reconstruct earlier usage per day and model, expanded by each model's lifetime cache mix. Only days from before you started using TkTracker are ever estimated — exact usage seen since then is archived locally and kept for good.")
+                    Text("Use Claude Code’s aggregate statistics for days before the first retained transcript. TkTracker keeps exact usage it has already archived.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -131,7 +154,7 @@ private struct PricingSettings: View {
                         }
                         editing.removeAll()
                         store.operationError = PricingCatalog.shared.lastError
-                store.refreshDerived()
+                        store.refreshDerived()
                     }
                     .disabled(PricingCatalog.shared.overrideCount == 0)
                     Spacer()
@@ -308,21 +331,6 @@ private struct AdvancedSettings: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("History & privacy") {
-                Button("Export usage backup…") { store.exportBackup() }
-                Button("Restore usage backup…") { store.restoreBackup() }
-                Text("Backups contain usage metadata, project paths and titles. Restore merges missing sessions into configured accounts; existing sessions win.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Omit session titles", isOn: $store.privacyPolicy.omitTitles)
-                Picker("Keep session detail metadata", selection: $store.privacyPolicy.detailRetentionDays) {
-                    Text("Forever").tag(0)
-                    Text("30 days").tag(30)
-                    Text("90 days").tag(90)
-                    Text("One year").tag(365)
-                }
-                Text("Retention removes old titles, context snapshots and compaction markers from TkTracker. Token, cost and branch accounting is kept. Source transcripts are unchanged.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
             Section("Cache") {
                 HStack {
                     Button("Rescan everything") {
@@ -374,6 +382,51 @@ private struct AdvancedSettings: View {
                 .foregroundStyle(Theme.warning)
                 .lineLimit(1)
                 .help(message)
+        }
+    }
+}
+
+private struct PrivacySettings: View {
+    @Environment(UsageStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        Form {
+            Section("Backup & recovery") {
+                Button("Export usage backup…") { store.exportBackup() }
+                Button("Restore usage backup…") { store.restoreBackup() }
+                Text("Backups contain usage metadata, project paths and titles. Restore merges missing sessions into configured accounts; existing sessions win.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("Session details") {
+                Toggle("Omit session titles", isOn: $store.privacyPolicy.omitTitles)
+                Picker("Keep session detail metadata", selection: $store.privacyPolicy.detailRetentionDays) {
+                    Text("Forever").tag(0)
+                    Text("30 days").tag(30)
+                    Text("90 days").tag(90)
+                    Text("One year").tag(365)
+                }
+                Text("Retention removes old titles, context snapshots and compaction markers from TkTracker. Token, cost and branch accounting is kept. Source transcripts are unchanged.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.formStyle(.grouped)
+    }
+}
+
+struct SettingsHeading: View {
+    @Environment(UsageStore.self) private var store
+    @Environment(\.openSettings) private var openSettings
+    let title: String
+    let pane: SettingsPane
+
+    var body: some View {
+        HStack {
+            Text(title).font(.headline)
+            Spacer()
+            Button("Manage") {
+                store.settingsPane = pane
+                openSettings()
+            }.buttonStyle(.link).accessibilityLabel("Manage \(title.lowercased())")
         }
     }
 }
