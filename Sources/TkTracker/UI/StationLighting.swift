@@ -89,7 +89,8 @@ struct StationLighting {
     init(theme: StationAsset, mood: StationMood) {
         let scene: StationMood
         switch (mood, theme) {
-        case (.authored, .glasshouse), (.authored, .harbor), (.authored, .nook): scene = .daylight
+        case (.authored, .glasshouse), (.authored, .harbor), (.authored, .nook), (.authored, .bakery): scene = .daylight
+        case (.authored, .orbit), (.authored, .reef): scene = .night
         case (.authored, .archive), (.authored, .loft), (.authored, .studio): scene = .night
         case (.authored, .lodge): scene = .overcast
         case (.authored, _): scene = .golden
@@ -136,6 +137,28 @@ struct StationLighting {
         }
         if mood == .authored {
             switch theme {
+            case .reef:
+                // Cool water and warm pressure lamps. Keep the faces neutral.
+                sky = [0.20, 0.53, 0.66]
+                floor = [0.14, 0.27, 0.32]
+                exterior = [0.98, 1.24, 1.43]
+                radiance = [0.60, 2.67, 3.40]
+                sun = [-0.28, 1.27, -1]
+                softness = 0.046
+                haze = 0.112
+            case .orbit:
+                sky = [0.28, 0.39, 0.67]
+                floor = [0.21, 0.22, 0.32]
+                exterior = [1.01, 1.14, 1.38]
+                radiance = [2.26, 2.69, 3.42]
+                sun = [-0.51, 0.58, -1]
+                softness = 0.008
+                haze = 0.015
+            case .bakery:
+                sky = [0.66, 0.65, 0.74]
+                radiance = [3.7, 2.67, 1.78]
+                sun = [-0.35, 0.73, -1]
+                practical = 0.88
             case .studio:
                 sky = [0.26, 0.26, 0.60]
                 radiance = [0.89, 0.47, 1.91]
@@ -175,7 +198,7 @@ struct StationLighting {
     func fixtures(_ theme: StationAsset, size: StationRoomSize = .standard, side: StationAsset? = nil, time: Float = 0) -> [Light] {
         let scale = size.scale
         var lights = fixturesForRoom(theme)
-        if theme == .lodge {
+        if theme == .lodge || theme == .bakery {
             let flame: Float = 1 + 0.095 * sin(time * 6.1) + 0.045 * sin(time * 12.7)
             lights[0].energy *= SIMD4(flame, flame, flame, 1)
         }
@@ -223,6 +246,16 @@ struct StationLighting {
                     Light([-2.552,1.094,1.10], color * 0.3, range: 1.35, radius: 0.15)]
         case .nook:
             return [Light([-2.505,1.68,1.087], color * 0.63, range: 1.8, radius: 0.17)]
+        case .reef:
+            return [-2.414, 2.414].map { Light([Float($0),1.04,-1.35], color*0.36, range: 1.67, radius: 0.16) }
+                + [Light([-2.46,2.135,1.23], color*0.59, range: 2.1, radius: 0.21)]
+        case .orbit:
+            return [Light([-2.36,2.37,-0.315], [0.66,1.18,1.71], range: 2.45, radius: 0.3),
+                    Light([-1.22,0.76,-1.26], [0.06,0.45,0.74], range: 1.7, radius: 0.37),
+                    Light([2.35,1.77,-1.34], color * 0.39, range: 2.0, radius: 0.2)]
+        case .bakery:
+            return [Light([2.12,1.38,-1.23], [1.44,0.33,0.042], range: 1.55, radius: 0.3),
+                    Light([-2.23,1.992,-1.345], color * 0.74, range: 1.35, radius: 0.2)]
         default: return []
         }
     }

@@ -210,7 +210,7 @@ final class StationWorld {
             lamp.light.intensity = 215
             return
         }
-        let night = theme == .archive || theme == .loft || theme == .studio
+        let night = [.archive, .loft, .studio, .orbit, .reef].contains(theme)
         renderer.lighting.intensityExponent = night ? 2.04 : 2.32
         key.light.color = NSColor(srgbRed: 1, green: night ? 0.78 : 0.88, blue: night ? 0.63 : 0.78, alpha: 1)
         key.light.intensity = night ? 1830 : 1960

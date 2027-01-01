@@ -81,7 +81,7 @@ final class StationMetalFrame {
             V(camera.up,Float(camera.size.width/camera.size.height)/camera.halfWidth),
             V(camera.forward,0), V(camera.target,0),
             V(lighting.sun,lighting.softness), V(tangent,theme == .archive ? 1.06 : 2.71),
-            V(vertical,0), V(lighting.radiance, settings.shadows ? 1 : 0),
+            V(vertical,theme == .reef ? 1 : 0), V(lighting.radiance, settings.shadows ? 1 : 0),
             V(lighting.sky,lighting.haze), V(lighting.floor,lighting.practical),
             V(lighting.exterior, settings.mood == .overcast ? 2 : 0),
             V(quality.budget,settings.pass.id,Float(list.lights.count),Float(list.contacts.count)),
