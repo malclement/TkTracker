@@ -173,10 +173,30 @@ final class StationMetalFrame {
         composite.setFragmentBytes(uniforms, length: size, index: 0)
         composite.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         composite.endEncoding()
+        let traced = quality.traces
         buffer.addCompletedHandler { [weak self] gpu in
             if gpu.status == .error {
                 NSLog("Workshop Metal frame failed: %@", String(describing: gpu.error))
-                Task { @MainActor in self?.traceUnavailable = true }
+                // A quiet scene might never ask for another frame. Keep the
+                // drawable and finish this one with raster lighting first.
+                if traced {
+                    Task { @MainActor [weak self] in
+                        guard let self else { completion(); return }
+                        self.traceUnavailable = true
+                        var fallback = settings
+                        fallback.quality = .high
+                        if fallback.pass == .rays { fallback.pass = .beauty }
+                        do {
+                            try self.draw(list, lighting: lighting, theme: theme, side: side, camera: camera,
+                                          settings: fallback, time: time, output: output,
+                                          timing: timing, completion: completion)
+                        } catch {
+                            NSLog("Workshop raster retry failed: %@", String(describing: error))
+                            completion()
+                        }
+                    }
+                    return
+                }
             } else {
                 timing?((gpu.gpuEndTime-gpu.gpuStartTime)*1000)
             }

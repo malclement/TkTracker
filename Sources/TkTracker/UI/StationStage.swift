@@ -77,6 +77,8 @@ final class StationStageView: NSView {
         status.textColor = .white
         status.font = .systemFont(ofSize: 13, weight: .medium)
         addSubview(status)
+        NotificationCenter.default.addObserver(self, selector: #selector(powerChanged),
+                                               name: .NSProcessInfoPowerStateDidChange, object: nil)
         loading = Task { [weak self] in
             do {
                 let kit = try await StationKit.live.value
@@ -143,6 +145,13 @@ final class StationStageView: NSView {
     @objc private func visibilityChanged() {
         dirty = true
         if visible { drawIfNeeded() } else { cancelTimer() }
+    }
+
+    @objc nonisolated private func powerChanged() {
+        Task { @MainActor [weak self] in
+            guard let self, self.settings.quality == .automatic else { return }
+            self.visibilityChanged()
+        }
     }
 
     private func cancelTimer() {
@@ -235,8 +244,10 @@ final class StationStageView: NSView {
     }
 
     private func scheduleFrames() {
-        guard timer == nil, !capturing, visible else { return }
+        guard !capturing, visible else { return }
         let rate: Double = world?.effectiveQuality == .high || world?.effectiveQuality == .ultra ? 30 : 15
+        if let timer, abs(timer.timeInterval - 1 / rate) < 0.0001 { return }
+        cancelTimer()
         let frame = Timer(timeInterval: 1 / rate, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.drawIfNeeded() }
         }
@@ -259,6 +270,7 @@ final class StationStageView: NSView {
         loading = nil
         cancelTimer()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        NotificationCenter.default.removeObserver(self, name: .NSProcessInfoPowerStateDidChange, object: nil)
         world = nil
     }
 }
