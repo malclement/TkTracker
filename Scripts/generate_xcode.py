@@ -21,7 +21,9 @@ for path in sorted((root / 'Sources/TkTracker').rglob('*.swift')):
     ref = obj(str(relative), f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote("../" + str(relative))}; sourceTree = SOURCE_ROOT;')
     build = obj('build:' + str(relative), f'isa = PBXBuildFile; fileRef = {ref};')
     source_ids.append(ref); source_builds.append(build)
-for relative, kind in [('Sources/TkTracker/Resources/pricing.json', 'text.json'), ('Sources/TkTracker/Resources/en.lproj', 'folder'), ('dist/AppIcon.icns', 'image.icns')]:
+for relative, kind in [('Sources/TkTracker/Resources/pricing.json', 'text.json'),
+                       ('Sources/TkTracker/Resources/Station3D', 'folder'),
+                       ('Sources/TkTracker/Resources/en.lproj', 'folder'), ('dist/AppIcon.icns', 'image.icns')]:
     ref = obj(relative, f'isa = PBXFileReference; lastKnownFileType = {kind}; path = {quote("../" + relative)}; sourceTree = SOURCE_ROOT;')
     build = obj('build:' + relative, f'isa = PBXBuildFile; fileRef = {ref};')
     resource_ids.append(ref); resource_builds.append(build)

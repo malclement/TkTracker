@@ -15,6 +15,7 @@ let package = Package(
                 // release. PricingCatalog falls back to a compiled-in copy when
                 // the bundle is unreachable.
                 .process("Resources/pricing.json"),
+                .copy("Resources/Station3D"),
                 .process("Resources/en.lproj"),
             ],
             swiftSettings: [.swiftLanguageMode(.v5)]
