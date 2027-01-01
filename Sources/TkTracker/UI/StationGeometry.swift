@@ -17,6 +17,7 @@ struct StationGeometry {
     let faces: MTLBuffer
     let parts: [String: Part]
     let maps: [StationAsset: MTLTexture]
+    let volumes: [StationAsset: MTLTexture]
 
     static func decode(_ source: Data, into bytes: inout Data, parts: inout [String: Part],
                        asset: StationAsset) throws {
@@ -52,12 +53,15 @@ struct StationGeometry {
 
     init(device: MTLDevice) throws {
         var stream = Data(), parts = [String: Part](), maps = [StationAsset: MTLTexture]()
+        var volumes = [StationAsset: MTLTexture]()
         for asset in StationAsset.allCases {
             guard let url = PricingCatalog.resourceURL(named: asset.rawValue, extension: "quads", subdirectory: "Station3D")
             else { throw Failure.missing(asset.rawValue) }
             try Self.decode(Data(contentsOf: url), into: &stream, parts: &parts, asset: asset)
             if asset != .people && asset != .workstation {
-                maps[asset] = try Self.loadMap(asset, device: device)
+                let light = try Self.loadMap(asset, device: device)
+                maps[asset] = light.atlas
+                volumes[asset] = light.volume
             }
         }
         guard let buffer = stream.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) })
@@ -66,9 +70,10 @@ struct StationGeometry {
         faces = buffer
         self.parts = parts
         self.maps = maps
+        self.volumes = volumes
     }
 
-    private static func loadMap(_ asset: StationAsset, device: MTLDevice) throws -> MTLTexture {
+    private static func loadMap(_ asset: StationAsset, device: MTLDevice) throws -> (atlas: MTLTexture, volume: MTLTexture) {
         // Straight, linear RGB is reflected irradiance, alpha is visibility.
         // Drawing through a CGContext would premultiply the two quantities.
         guard let url = PricingCatalog.resourceURL(named: asset.rawValue, extension: "png", subdirectory: "Station3D"),
@@ -86,7 +91,24 @@ struct StationGeometry {
         map.label = asset.rawValue + " · irradiance and visibility"
         map.replace(region: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0,
                     withBytes: base, bytesPerRow: image.bytesPerRow)
-        return map
+        // The first four reserved rows hold diffuse transport through the
+        // working area. Lay out four tightly packed 3D slabs once, on load.
+        let grid = MTLTextureDescriptor()
+        grid.textureType = .type3D
+        grid.pixelFormat = .rgba8Unorm
+        grid.width = 14
+        grid.height = 6
+        grid.depth = 9 * 4
+        grid.storageMode = .shared
+        grid.usage = .shaderRead
+        guard let volume = device.makeTexture(descriptor: grid) else { throw Failure.allocation }
+        volume.label = asset.rawValue + " · diffuse volume"
+        for lobe in 0..<4 {
+            volume.replace(region: MTLRegionMake3D(0, 0, lobe * 9, 14, 6, 9), mipmapLevel: 0, slice: 0,
+                           withBytes: base.advanced(by: (1+lobe) * image.bytesPerRow),
+                           bytesPerRow: 14 * 4, bytesPerImage: 14 * 6 * 4)
+        }
+        return (map, volume)
     }
 }
 

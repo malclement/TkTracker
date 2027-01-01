@@ -69,6 +69,8 @@ struct StationGeometryTests {
         #expect(Set(geometry.maps.keys) == Set(StationAsset.rooms))
         for room in StationAsset.rooms {
             let map = try #require(geometry.maps[room])
+            let volume = try #require(geometry.volumes[room])
+            #expect(volume.textureType == .type3D && volume.width == 14 && volume.height == 6 && volume.depth == 36)
             let part = try #require(geometry.parts[room.rawValue])
             try #require(map.width == 1024 && map.height == 1024 && map.pixelFormat == .rgba8Unorm)
             var rgba = [UInt8](repeating: 0, count: 1024 * 1024 * 4)
@@ -77,6 +79,9 @@ struct StationGeometryTests {
                              from: MTLRegionMake2D(0, 0, 1024, 1024), mipmapLevel: 0)
             }
             #expect(Array(rgba.prefix(4)) == [0, 0, 0, 255])
+            let probeCount = 14 * 6 * 9
+            let sky = (0..<probeCount).map { rgba[4096 + 4 * $0 + 3] }
+            #expect(Set(sky).count > 40, "Variable air visibility in \(room)")
             var charts = 0, unassociated = 0
             for face in part.start..<(part.start + part.count) {
                 let uv = geometry.faces.contents().advanced(by: face * 72 + 48).assumingMemoryBound(to: Float.self)

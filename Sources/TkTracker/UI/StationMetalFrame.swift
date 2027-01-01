@@ -152,6 +152,7 @@ final class StationMetalFrame {
             draw.setFragmentBytes(list.lights, length: list.lights.count * MemoryLayout<StationLighting.Light>.stride, index: 1)
         }
         draw.setFragmentTexture(target.footprint, index: 2)
+        draw.setFragmentTexture(library.geometry.volumes[theme], index: 3)
         geometry(draw)
 
         if glow { try diffuse(buffer, target: target) }

@@ -181,8 +181,24 @@ fragment half contactFragment(Contact v [[stage_in]]) {
     return half(1.0-v.strength*(1.0-d)*(1.0-d)*(1.0-d));
 }
 
+// First-order diffuse transport sampled in room coordinates. The half-voxel
+// clamp keeps trilinear filtering inside each slab, even at the open edges.
+float4 lightField(texture3d<float> volume, float3 p, float3 n) {
+    float3 cell = (p-float3(-2.275,0.13,-0.91))/0.35;
+    float3 uv = (clamp(cell,0.0,float3(13,5,8))+0.5)/float3(14,6,36);
+    float4 value = volume.sample(linearClamp,uv);
+    for (int i=0;i<3;i++) {
+        uv.z+=0.25;
+        float4 slope=(volume.sample(linearClamp,uv)*255.0-128.0)/240.0;
+        value += slope*n[i];
+    }
+    return saturate(value);
+}
+
+[[early_fragment_tests]]
 fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0)]],
                           device const Light *lights [[buffer(1)]], texture2d<float> footprint [[texture(2)]],
+                          texture3d<float> volume [[texture(3)]],
                           depth2d<float> shadow [[texture(0)]], texture2d<float> atlas [[texture(1)]]
 #if TRACE
                           , primitive_acceleration_structure geometry [[buffer(3)]],
@@ -195,7 +211,9 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     bool actor=(v.flags & 2)!=0, floorboard=(v.flags & 4)!=0;
     bool scenery=family==13;
     bool glass=family==10;
-    float4 bake = atlas.sample(linearClamp,v.uv);
+    bool mobile = v.uv.x == 0;
+    float4 bake = mobile ? lightField(volume,p,n) : atlas.sample(linearClamp,v.uv);
+    if (mobile) bake.a = mix(1.0,bake.a,0.78);
     float visibility = bake.a;
     float nv = saturate(dot(n,eye));
     float directSun = dot(n,sun)>0 && !scenery && f.sunColor.w>0 ? shade(p,n,f,shadow) : 1.0;
@@ -244,7 +262,7 @@ fragment half4 illuminate(Projected v [[stage_in]], constant Frame &f [[buffer(0
     float3 env=skyReflection(p,reflectionDir,rough,f);
     float rayCount=0;
 #if TRACE
-    if ((metal>0.5 || glass || floorboard || family==4) && !scenery) {
+    if ((metal>0.5 || glass || (floorboard && rough<0.6) || family==4) && !scenery) {
         float3 right=normalize(cross(reflectionDir,abs(reflectionDir.y)>0.9 ? float3(1,0,0) : float3(0,1,0)));
         float3 up=cross(reflectionDir,right);
         int count=f.config.x>2 ? 5 : 1;
