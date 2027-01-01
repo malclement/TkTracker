@@ -154,6 +154,30 @@ def _integrate(cast, transport, p, rays, bounce_rays, seed):
     return r * scale, g * scale, b * scale, 1 - blocked * scale
 
 
+def _volume(atlas, cast, transport):
+    """Fit diffuse irradiance and visibility as a constant + first-order lobe.
+
+    Six cosine integrals form three opposed pairs. A joint moving through
+    the room interpolates four RGBA coefficients in hardware. Axis order is
+    Metal Y-up. Keep the samples inside the free area between the furniture.
+    Rows 1-4 precede the first padded receiver. The neutral texel is untouched.
+    """
+    axes = (Vector((1, 0, 0)), Vector((0, 0, 1)), Vector((0, -1, 0)))
+    directions = [_hemispheres(axis * side, 64) for axis in axes for side in (1, -1)]
+    bounce = tuple(_sphere(131))
+    for k in range(9):
+        for j in range(6):
+            for i in range(14):
+                p = Vector((i * 0.35 - 2.275, 0.91 - k * 0.35, 0.13 + j * 0.35))
+                index = (k * 6 + j) * 14 + i
+                lobes = np.array([_integrate(cast, transport, p, samples[index % 8], bounce, index + offset)
+                                  for offset, samples in enumerate(directions)])
+                mean = lobes.mean(axis=0)
+                linear = (lobes[0::2] - lobes[1::2]) * 0.5
+                atlas[1, index] = np.rint(np.clip(mean, 0, 1) * 255)
+                atlas[2:5, index] = np.clip(np.rint(linear * 240) + 128, 0, 255)
+
+
 def _write(path, pixels):
     """RGBA data, intentionally without color transforms or premultiplication."""
     def chunk(key, data):
@@ -169,6 +193,7 @@ def bake(name, geos, output_dir):
     tree, transport = _scene(geos)
     cast = tree.ray_cast
     atlas = np.full((SIDE, SIDE, 4), (0, 0, 0, 255), dtype=np.uint8)
+    _volume(atlas, cast, transport)
     directions = {}
     count = 64
     bounce_rays = tuple(_sphere(2 * count + 1))
