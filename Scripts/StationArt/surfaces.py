@@ -53,7 +53,7 @@ ROUGHNESS = {
     Surface.LEATHER: 0.55, Surface.SCENERY: 1.0, Surface.LAMP: 0.37,
     Surface.PIXEL: 0.27,
 }
-FLOORS = {"Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor"}
+FLOORS = {"Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor", "AnnexFloor", "TerraceFloor"}
 SKIN = {c for row in people.SKINS for c in row}
 HAIR = {c for row in people.HAIR for c in row}
 METALS = {
@@ -72,6 +72,17 @@ def family(group, raw):
     c, _, emission = raw.partition(":")
     if c in (room.brass, room.gold) or c in METALS.get(group, ()):
         return Surface.METAL
+    if group.startswith(("Annex", "Terrace")):
+        part = group.removeprefix("Annex").removeprefix("Terrace")
+        if part.startswith("Glow") and emission:
+            return Surface.LAMP
+        for prefix, kind in (("Wood", Surface.TIMBER), ("Fabric", Surface.CLOTH),
+                             ("Ceramic", Surface.CERAMIC), ("Plant", Surface.LEAF),
+                             ("Paper", Surface.PAPER), ("Metal", Surface.METAL),
+                             ("Glass", Surface.GLASS), ("Plinth", Surface.TIMBER),
+                             ("Tile", Surface.CERAMIC)):
+            if part.startswith(prefix):
+                return kind
     if group in {"StudioSky", "HarborSky", "LodgeSky", "NookSky", "LoftSky"} and emission:
         return Surface.SCENERY
     if group.startswith(("StudioGlow", "HarborGlow", "LodgeGlow", "NookGlow", "LoftGlow")) and emission:
@@ -161,6 +172,37 @@ QUAD = struct.Struct("<12f4f4B4B")
 NO_UV = (0, 0, 0, 0)
 
 
+def animation(group, raw, centre):
+    """High five flag bits tag complete voxels, never individual corners.
+    Centres are in the same Y-up metres as Station.metal's local motion."""
+    x, y, z = centre
+    if group == "LoftSky" and abs(z + 1.85) < 0.001:
+        return 1  # Rain
+    if group == "LoftFabricCat":
+        return 2
+    if group == "LodgeGlowFire" and ":" in raw:
+        return 3 if abs(z + 1.357) > 0.001 else 4  # Flame or rising ember
+    if group == "StudioGlowMeters":
+        return 5
+    if group == "HarborSky" and abs(z + 1.88) < 0.001:
+        return 6  # Boats
+    if group == "NookSky" and 1.865 < -z < 1.905 and y < 2:
+        return 7  # Flowers
+    if group.startswith(("Ivy", "TerracePlantIvy")):
+        return 8
+    if group == "ValleyLights" or (group == "Observatory" and abs(z + 1.915) < 0.001):
+        return 9
+    if group == "RailwayClock" and abs(z + 1.405) < 0.001:
+        return 10 if x > 0 else 11
+    if group == "TerracePlantSun":
+        return 12
+    if group == "TerraceGlowLamp":
+        return 13
+    if group == "AnnexSteam":
+        return 14
+    return 0
+
+
 def pack(name, charts):
     data = bytearray(HEADER.pack(b"TKQ1", len(room.geos)))
     actor = name == "People"
@@ -178,13 +220,19 @@ def pack(name, charts):
         uvs = charts[group] if charts is not None else [NO_UV] * len(faces)
         if len(uvs) != len(faces):
             raise ValueError(f"{name}/{group}: wrong irradiance chart count")
-        for face, color, uv in zip(faces, colors, uvs):
+        for i, (face, color, uv) in enumerate(zip(faces, colors, uvs)):
+            if i % 6 == 0:
+                # The box builder emits eight corners and six faces per box.
+                base = (i // 6) * 8
+                centre = [(a + b) * 0.5 for a, b in zip(positions[base], positions[base + 7])]
+                motion = animation(group, color, centre)
             if len(uv) != 4 or not all(0 <= v <= 1 for v in uv):
                 raise ValueError(f"{name}/{group}: invalid atlas coordinates")
             a, b, c, d = (positions[i] for i in face)
             if not all(map(math.isfinite, (*a, *b, *c, *d))):
                 raise ValueError(f"{name}/{group}: invalid position")
-            data.extend(QUAD.pack(*a, *b, *c, *d, *uv, *attributes(group, color, actor)))
+            *paint, flags = attributes(group, color, actor)
+            data.extend(QUAD.pack(*a, *b, *c, *d, *uv, *paint, flags | (motion << 3)))
     return data
 
 
@@ -201,7 +249,7 @@ def main():
         static = name not in ("People", "Workstation")
         if name != "People":
             room.reset()
-            if static:
+            if static and name not in ("Annex", "Terrace"):
                 room.platform(name)
         builder()
         with tempfile.TemporaryDirectory(dir=args.out) as temp:

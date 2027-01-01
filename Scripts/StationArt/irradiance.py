@@ -19,8 +19,8 @@ import numpy as np
 
 SIDE = 1024
 PAD = 2
-ROOMS = ("Archive", "ClockHall", "Glasshouse", "Observatory", "Lodge", "Harbor", "Studio", "Loft", "Nook")
-FLOORS = ("Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor")
+ROOMS = ("Archive", "ClockHall", "Glasshouse", "Observatory", "Lodge", "Harbor", "Studio", "Loft", "Nook", "Terrace", "Annex")
+FLOORS = ("Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor", "AnnexFloor", "TerraceFloor")
 NEUTRAL = (0.5 / SIDE,) * 4
 
 
@@ -193,7 +193,8 @@ def bake(name, geos, output_dir):
     tree, transport = _scene(geos)
     cast = tree.ray_cast
     atlas = np.full((SIDE, SIDE, 4), (0, 0, 0, 255), dtype=np.uint8)
-    _volume(atlas, cast, transport)
+    if name not in ("Annex", "Terrace"):
+        _volume(atlas, cast, transport)
     directions = {}
     count = 64
     bounce_rays = tuple(_sphere(2 * count + 1))

@@ -1131,6 +1131,8 @@ def builders():
             "Harbor": lambda: room_module("Harbor").harbor(),
             "Lodge": lambda: room_module("Lodge").lodge(),
             "Loft": lambda: room_module("Loft").loft(),
+            "Annex": lambda: room_module("Annex").annex(),
+            "Terrace": lambda: room_module("Terrace").terrace(),
             "Nook": lambda: room_module("Nook").nook()}
 
 
@@ -1149,7 +1151,7 @@ def main():
         if args.asset and args.asset != name:
             continue
         reset()
-        if name != "Workstation":
+        if name not in ("Workstation", "Terrace", "Annex"):
             platform(name)
         builder()
         meshes()
