@@ -1,6 +1,18 @@
 import Foundation
 import simd
 
+enum StationRoomSize: String, Codable, CaseIterable {
+    case automatic, compact, standard, spacious
+
+    var scale: Float { self == .compact ? 0.8 : 1 }
+    var centre: SIMD3<Float> { [self == .spacious ? 1.07 : 0, 1.30 * scale, 0] }
+    var span: SIMD3<Float> {
+        var bounds = StationCamera.roomSpan * scale
+        if self == .spacious { bounds.x += 2.14 }
+        return bounds
+    }
+}
+
 /// Model coordinates are metres. The room's floor is y = 0 and its open edge
 /// faces +Z. Position a complete station by the ground point below its chair.
 struct StationLayout: Equatable {
@@ -36,6 +48,16 @@ struct StationLayout: Equatable {
 
     let project: WorkshopProject?
     var theme: StationAsset
+    private(set) var roomSize: StationRoomSize = .standard
+    var soloSpace: Bool { pages == 1 && seats.count <= 1 }
+    mutating func resize(_ requested: StationRoomSize) {
+        switch requested {
+        case .automatic: roomSize = soloSpace ? .compact : (dense || pages > 1 ? .spacious : .standard)
+        case .compact: roomSize = soloSpace ? .compact : .standard
+        default: roomSize = requested
+        }
+    }
+
     private(set) var seats: [Seat]
     private(set) var interaction: StationVisit.Frame?
     let page: Int
@@ -127,12 +149,15 @@ struct StationCamera: Equatable {
     let size: CGSize
     var azimuth: Float
     var elevation: Float
-    var focus = SIMD3<Float>(0, 1.30, 0)
+    let roomSize: StationRoomSize
+    var focus: SIMD3<Float>
     var zoom: CGFloat = 1
     var offset = CGSize.zero
 
     init(layout: StationLayout, size: CGSize, angle: Int = 0) {
         self.size = size
+        roomSize = layout.roomSize
+        focus = roomSize.centre
         let steps = Float(max(-2, min(2, angle)))
         azimuth = (layout.dense ? 15 + steps * 7 : 21 + steps * 9) * .pi / 180
         elevation = (layout.dense ? 36 : 23) * .pi / 180
@@ -146,7 +171,7 @@ struct StationCamera: Equatable {
     var pointsPerMetre: CGFloat {
         // The camera fits the actual upper rear and lower front corners,
         // including the brass base. No geometry changes on window resize.
-        let span = Self.roomSpan
+        let span = roomSize.span
         let w = span.x * cos(azimuth) + span.z * sin(azimuth)
         let h = span.y * cos(elevation) + (span.x * sin(azimuth) + span.z * cos(azimuth)) * sin(elevation)
         return max(1, min(size.width / CGFloat(w + 0.55), size.height / CGFloat(h + 0.38))) * zoom
@@ -175,10 +200,10 @@ struct StationCamera: Equatable {
     mutating func pan(_ proposed: CGSize) {
         // Allow a close-up to travel all the way across the room, while
         // retaining at least the central part of the diorama at Fit.
-        let x = CGFloat(simd_dot(focus - SIMD3(0, 1.30, 0), right)) * pointsPerMetre
-        let y = -CGFloat(simd_dot(focus - SIMD3(0, 1.30, 0), up)) * pointsPerMetre
-        let limitX = max(0, pointsPerMetre * 3.55 - size.width * 0.29)
-        let limitY = max(0, pointsPerMetre * 2.8 - size.height * 0.29)
+        let x = CGFloat(simd_dot(focus - roomSize.centre, right)) * pointsPerMetre
+        let y = -CGFloat(simd_dot(focus - roomSize.centre, up)) * pointsPerMetre
+        let limitX = max(0, pointsPerMetre * CGFloat(roomSize.span.x * 0.60) - size.width * 0.29)
+        let limitY = max(0, pointsPerMetre * CGFloat(2.8 * roomSize.scale) - size.height * 0.29)
         offset = CGSize(width: min(x + limitX, max(x - limitX, proposed.width)),
                         height: min(y + limitY, max(y - limitY, proposed.height)))
     }
