@@ -22,6 +22,8 @@ enum Main {
 #if DEBUG
         case "--workshops-preview":
             WorkshopPreviewApp.main()
+        case "--workshops-benchmark":
+            exit(MainActor.assumeIsolated { StationBenchmark.run(arguments: Array(args.dropFirst())) })
         case "--workshops-snapshot":
             exit(MainActor.assumeIsolated { StationSnapshot.run(arguments: Array(args.dropFirst())) })
         case "--workshops-legacy-snapshot":
