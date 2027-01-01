@@ -338,3 +338,42 @@ struct ReportLinkStyle: ButtonStyle {
             .onHover { hovered = $0 }
     }
 }
+
+struct ReportEmptyState: View {
+    @Environment(UsageStore.self) private var store
+    let title: String
+    let icon: String
+    var explanation: String = "Try a longer period or change the source."
+
+    var body: some View {
+        if !store.hasScanned {
+            ProgressView("Reading local usage…").controlSize(.small)
+        } else if !store.navigation.search.isEmpty {
+            ContentUnavailableView {
+                Label("No matching results", systemImage: "magnifyingglass")
+            } description: {
+                Text("No results for “\(store.navigation.search)” in this report.")
+            } actions: {
+                Button("Clear search") { store.navigation.search = "" }
+            }
+        } else {
+            ContentUnavailableView {
+                Label(title, systemImage: icon)
+            } description: {
+                Text(explanation)
+            } actions: {
+                if store.navigation.scope != nil {
+                    Button("All sessions") { store.navigation.show(.sessions) }
+                } else if store.reportFilter.isActive {
+                    Button("Clear filters") { store.reportFilter = ReportFilter() }
+                } else if store.range != .all {
+                    Button("Show all time") { store.range = .all }
+                } else if store.showsSourceScope && store.sourceScope != .all {
+                    Button("Show all sources") { store.sourceScope = .all }
+                } else {
+                    SettingsLink { Text("Check sources in Settings") }
+                }
+            }
+        }
+    }
+}

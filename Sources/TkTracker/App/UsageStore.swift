@@ -258,6 +258,18 @@ final class UsageStore {
 
     var isOverBudget: Bool { dailyBudget > 0 && trackedTodayCost > dailyBudget }
 
+    var navigation = DashboardNavigation() {
+        didSet {
+            if oldValue.scope != navigation.scope { updateSessionRows() }
+        }
+    }
+
+    private(set) var sessionRows: [SessionRow] = []
+
+    private func updateSessionRows() {
+        sessionRows = navigation.scope?.rows(in: stats, digests: visibleDigests()) ?? stats.sessions
+    }
+
     // Dashboard navigation (project rows drill into the sessions table).
     var dashboardSection: DashboardSection? = .overview
     var sessionSearch = ""
@@ -495,6 +507,7 @@ final class UsageStore {
         claudePresent = dataDirExists || digests.contains { $0.source == .claude }
         codexPresent = codexDataDirExists || digests.contains { $0.source == .codex }
         stats = StatsBuilder.build(digests: visibleDigests(), range: range, plan: plan, filter: reportFilter, profiles: profiles.filter { visibleSources.contains($0.source) })
+        updateSessionRows()
         colorScale = ModelColorScale(palette: stats.modelPalette)
         trackedTodayCost = trackedTodayCostNow()
         let tracked = digests.filter { trackedSources.contains($0.source) }

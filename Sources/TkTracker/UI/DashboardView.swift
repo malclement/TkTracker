@@ -13,23 +13,6 @@ extension ChartUnit {
     }
 }
 
-enum DashboardSection: String, CaseIterable, Identifiable {
-    case overview, workshops, projects, branches, sessions, models
-
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-    var icon: String {
-        switch self {
-        case .overview: return "gauge.with.dots.needle.50percent"
-        case .workshops: return "cube.transparent"
-        case .projects: return "folder"
-        case .branches: return "arrow.triangle.branch"
-        case .sessions: return "bubble.left.and.text.bubble.right"
-        case .models: return "cpu"
-        }
-    }
-}
-
 struct DashboardView: View {
     @Environment(UsageStore.self) private var store
 

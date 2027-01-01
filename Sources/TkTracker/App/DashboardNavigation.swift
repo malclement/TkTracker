@@ -1,5 +1,22 @@
 import Foundation
 
+enum DashboardSection: String, CaseIterable, Identifiable {
+    case overview, workshops, projects, branches, sessions, models
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var icon: String {
+        switch self {
+        case .overview: "chart.pie"
+        case .workshops: "cube"
+        case .projects: "folder"
+        case .branches: "arrow.triangle.branch"
+        case .sessions: "bubble.left"
+        case .models: "cpu"
+        }
+    }
+}
+
 struct DashboardNavigation {
     private enum Route: Equatable {
         case page(DashboardSection)
