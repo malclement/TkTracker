@@ -10,7 +10,7 @@ struct StationWorldTests {
     @Test func shippedKitMatchesTheCameraAndWorkstationAnchors() async throws {
         guard MTLCreateSystemDefaultDevice() != nil else { return }
         let kit = try await StationKit.shared.value
-        for theme in [StationAsset.clockHall, .glasshouse, .archive, .observatory] {
+        for theme in StationAsset.rooms {
             let room = kit[theme]
             let box = room.visualBounds(relativeTo: nil)
             let span = StationCamera.roomSpan
@@ -34,30 +34,73 @@ struct StationWorldTests {
         #expect(powered.max.z > 1.07) // illuminated rear emblem facing the camera
     }
 
-    @Test func rendersMovingPeopleAndStopsAtRest() async throws {
-        guard let device = MTLCreateSystemDefaultDevice() else { return }
-        let world = try StationWorld(kit: await StationKit.shared.value)
-        var agent = try #require(WorkshopDemo.agents(step: 0, now: Date()).first)
-        func layout(_ agent: WorkshopAgent) -> StationLayout {
-            StationLayout(projects: StationDeskIndex([agent]).projects, path: agent.projectPath, page: 0)
-        }
+    private func target(on device: MTLDevice) throws -> MTLTexture {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StationWorld.pixelFormat,
             width: 480, height: 360, mipmapped: false)
         descriptor.usage = [.renderTarget, .shaderRead, .shaderWrite]
         descriptor.storageMode = .shared
-        let image = try #require(device.makeTexture(descriptor: descriptor))
+        return try #require(device.makeTexture(descriptor: descriptor))
+    }
+
+    private func pixels(_ world: StationWorld, into image: MTLTexture, time: Double,
+                        reduced: Bool) async throws -> [UInt32] {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            do {
+                try world.render(to: image, seconds: time, reducedMotion: reduced) { done.resume() }
+            } catch { done.resume(throwing: error) }
+        }
+        var pixels = [UInt32](repeating: 0, count: image.width * image.height)
+        pixels.withUnsafeMutableBytes { data in
+            image.getBytes(data.baseAddress!, bytesPerRow: image.width * 4,
+                           from: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0)
+        }
+        return pixels
+    }
+
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil))
+    func liveMetalRendersQualityTiersAndLightingPasses() async throws {
+        let kit = try await StationKit.live.value
+        let library = try #require(kit.metal)
+        let world = try StationWorld(kit: kit)
+        let image = try target(on: library.device)
+        let people = WorkshopDemo.agents(step: 0, now: Date(timeIntervalSinceReferenceDate: 0))
+        var layout = StationLayout(projects: [], path: nil, page: 0, preview: [try #require(people.first)])
+        layout.theme = .nook
+        world.arrange(layout, seconds: 0, reducedMotion: true)
+        world.aim(StationCamera(layout: layout, size: CGSize(width: image.width, height: image.height)))
+
+        var previous = [UInt32]()
+        for quality in [StationQuality.performance, .high, .ultra, .cinematic] {
+            world.settings.quality = quality
+            let frame = try await pixels(world, into: image, time: 0, reduced: true)
+            #expect(Set(frame).count > 100, "\(quality)")
+            let expected = quality.traces && library.trace == nil ? .high : quality
+            #expect(world.effectiveQuality == expected)
+            if quality == .high {
+                #expect(zip(frame, previous).filter(!=).count > 1_000, "High vs Performance")
+            }
+            previous = frame
+        }
+        world.settings.quality = .high
+        for pass in [StationPass.direct, .indirect, .occlusion, .reflection] {
+            world.settings.pass = pass
+            let frame = try await pixels(world, into: image, time: 0, reduced: true)
+            #expect(Set(frame).count > 20, "\(pass)")
+            #expect(zip(frame, previous).filter(!=).count > 1_000, "\(pass) vs previous pass")
+            previous = frame
+        }
+    }
+
+    @Test func rendersMovingPeopleAndStopsAtRest() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let world = try StationWorld(kit: await StationKit.shared.value)
+        let image = try target(on: device)
+        var agent = try #require(WorkshopDemo.agents(step: 0, now: Date()).first)
+        func layout(_ agent: WorkshopAgent) -> StationLayout {
+            StationLayout(projects: StationDeskIndex([agent]).projects, path: agent.projectPath, page: 0)
+        }
         func frame(_ time: Double, reduced: Bool = false) async throws -> [UInt32] {
-            try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
-                do {
-                    try world.render(to: image, seconds: time, reducedMotion: reduced) { done.resume() }
-                } catch { done.resume(throwing: error) }
-            }
-            var pixels = [UInt32](repeating: 0, count: image.width * image.height)
-            pixels.withUnsafeMutableBytes { data in
-                image.getBytes(data.baseAddress!, bytesPerRow: image.width * 4,
-                               from: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0)
-            }
-            return pixels
+            try await pixels(world, into: image, time: time, reduced: reduced)
         }
         agent.state = .usingTool
         agent.tool = .edit

@@ -66,7 +66,8 @@ struct StationGeometryTests {
     @Test func irradianceChartsKeepStraightColorAndSeparateVisibility() throws {
         guard let device = MTLCreateSystemDefaultDevice() else { return }
         let geometry = try StationGeometry(device: device)
-        for room in [StationAsset.observatory, .archive, .clockHall, .glasshouse] {
+        #expect(Set(geometry.maps.keys) == Set(StationAsset.rooms))
+        for room in StationAsset.rooms {
             let map = try #require(geometry.maps[room])
             let part = try #require(geometry.parts[room.rawValue])
             try #require(map.width == 1024 && map.height == 1024 && map.pixelFormat == .rgba8Unorm)
@@ -91,7 +92,7 @@ struct StationGeometryTests {
                 // A premultiplied image cannot have any RGB channel above alpha.
                 if max(rgba[index], rgba[index + 1], rgba[index + 2]) > rgba[index + 3] { unassociated += 1 }
             }
-            #expect(charts > 0 && unassociated > 0)
+            #expect(charts > 0 && unassociated > 0, "\(room) light charts")
         }
     }
 }
