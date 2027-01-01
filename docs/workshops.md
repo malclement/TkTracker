@@ -129,6 +129,17 @@ it for this project and its teams. Live has its own choice. Turn **Automatic**
 back on to follow the schedule again. Changing the room keeps the same
 people, selected session and conversation.
 
+| Collection | Rooms |
+| --- | --- |
+| Workspaces | Observatory, Clock Hall, Glasshouse, Archive, Harbor, Sound Studio |
+| Home | Lodge, City Loft, Garden Nook, Painter’s Attic, Kyoto House |
+| Explore | Reef Station, Orbit Lab, Corner Bakery, Alchemy Tower |
+
+In Reef Station, watch a shoal cross the tank and ripples travel over the
+tile. In Painter’s Attic, compare the moving windmill outside with the
+painting on the easel. The orbiting satellite, rising oven steam, falling
+snow and floating book also follow the décor motion setting.
+
 **Size** works independently of the room choice.
 
 | Size | What changes | When Auto chooses it |
@@ -146,8 +157,9 @@ scenery. The six-seat page limit and visit paths stay the same.
 **Work hours** defaults to Monday through Friday from 09:00 until 18:00
 on the Mac's clock. At 18:00 the room switches home. Edit the start, end
 and weekdays, or disable scheduled switching. Overnight shifts count
-toward the day they start. At home, Garden Nook covers 07:00 to 18:00
-and City Loft covers the night.
+toward the day they start. Under **Home offices**, choose a room for
+07:00 to 18:00 and another for the night. These default to Garden Nook
+and City Loft. Selecting the same room twice keeps it all day at home.
 
 Private projects use a home office throughout the day in Automatic.
 TkTracker checks for a folder named `private-repositories` in the path.
@@ -204,7 +216,7 @@ done
 ```
 
 The generated files go in `Sources/TkTracker/Resources/Station3D`.
-`make app` checks for the 13 USDZ files, their Metal geometry, the 11
+`make app` checks for the 19 USDZ files, their Metal geometry, the 17
 lighting atlases, the shader source and the portrait strip in the bundle.
 
 Use `--global` for the project overview or `--global --follow --island 0` for

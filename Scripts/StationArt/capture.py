@@ -44,15 +44,18 @@ def capture(binary, out, env, original, bench):
     if original:
         return
 
-    for room in ("Nook", "Loft", "Harbor", "Lodge", "Studio"):
+    rooms = ("Nook", "Loft", "Harbor", "Lodge", "Studio", "Reef", "Orbit", "Bakery", "Atelier", "Machiya", "Tower")
+    for room in rooms:
         shot(room, *solo, "--room", room)
         shot(room + "-wide", *visit, "--room", room, "--size", "spacious", width=1140, height=660)
     for room in ("Loft", "Nook"):
         shot(room + "-small", *solo, "--room", room, "--size", "automatic", "--moment", "3.2")
     for mood in ("daylight", "golden", "overcast", "night"):
         shot(mood, *solo, "--room", "Nook", "--lighting", mood)
-    for panel in ("rooms", "hours", "lighting"):
-        shot(panel, "--panel", panel, "--room", "Loft", "--follow", "--island", "0",
+    for name, panel, room in (("rooms", "rooms", "Loft"), ("explore", "rooms", "Reef"),
+                              ("work", "rooms", "Observatory"), ("hours", "hours", "Loft"),
+                              ("lighting", "lighting", "Loft")):
+        shot(name, "--panel", panel, "--room", room, "--follow", "--island", "0",
              "--size", "automatic", width=1320, height=816)
     if bench:
         measure("high", "--quality", "high")
@@ -60,7 +63,7 @@ def capture(binary, out, env, original, bench):
             measure(quality, "--quality", quality, "--scene", "live")
         measure("auto", "--quality", "automatic", "--scene", "live", "--size", "automatic")
         measure("compact", "--quality", "high", "--room", "Loft", "--size", "compact")
-        for room in ("Loft", "Nook", "Lodge", "Studio", "Harbor"):
+        for room in rooms:
             measure(room + "-wide", "--room", room, "--scene", "team", "--size", "spacious")
         measure("stress", "--quality", "cinematic", "--scene", "pan", "--size", "spacious",
                 "--room", "Studio", "--frames", "60", "--width", "2400", "--height", "1800")
