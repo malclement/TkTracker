@@ -15,27 +15,34 @@ final class StationMetalFrame {
 
     init(_ library: StationMetalLibrary) { self.library = library }
 
-    private func prepare(_ list: StationDrawList) throws {
-        if batches != list.parts {
-            var indices = [UInt32]()
-            indices.reserveCapacity(list.parts.reduce(0) { $0 + $1.count })
-            for (bone, part) in list.parts.enumerated() {
-                let base = UInt32(bone << 20 | part.start)
-                for f in 0..<part.count { indices.append(base + UInt32(f)) }
-            }
-            guard !indices.isEmpty, list.parts.count < 4096,
-                  let ids = library.device.makeBuffer(bytes: indices, length: indices.count * 4),
-                  let matrices = library.device.makeBuffer(length: list.parts.count * 64, options: .storageModeShared)
-            else { throw StationGeometry.Failure.allocation }
-            references = ids
-            poses = matrices
-            vertexCount = indices.count * 6
-            rays = nil
-            batches = list.parts
+    private func prepare(_ parts: [StationGeometry.Part]) throws {
+        guard batches != parts else { return }
+        guard parts.count < 4096 else { throw StationGeometry.Failure.allocation }
+        var indices = [UInt32]()
+        indices.reserveCapacity(parts.reduce(0) { $0 + $1.count })
+        for (bone, part) in parts.enumerated() {
+            let base = UInt32(bone << 20 | part.start)
+            for f in 0..<part.count { indices.append(base + UInt32(f)) }
         }
-        // StationStage presents exactly one command buffer at a time.
-        list.transforms.withUnsafeBytes { bytes in
-            if let p = bytes.baseAddress { poses?.contents().copyMemory(from: p, byteCount: bytes.count) }
+        let length = parts.count * MemoryLayout<simd_float4x4>.stride
+        guard !indices.isEmpty,
+              let ids = library.device.makeBuffer(bytes: indices, length: indices.count * 4),
+              let matrices = library.device.makeBuffer(length: length, options: .storageModeShared)
+        else { throw StationGeometry.Failure.allocation }
+        references = ids
+        poses = matrices
+        vertexCount = indices.count * 6
+        rays = nil
+        batches = parts
+    }
+
+    // Keep this copy out of the tail of a throwing function. In optimized
+    // arm64 builds the memmove tail call left the buffer in Swift's error
+    // register, so the caller treated the first matrix as an Error.
+    @inline(never)
+    private func upload(_ transforms: [simd_float4x4], to buffer: MTLBuffer) {
+        transforms.withUnsafeBytes { bytes in
+            if let source = bytes.baseAddress { buffer.contents().copyMemory(from: source, byteCount: bytes.count) }
         }
     }
 
@@ -51,9 +58,12 @@ final class StationMetalFrame {
     func draw(_ list: StationDrawList, lighting: StationLighting, theme: StationAsset, side: StationAsset?, camera: StationCamera,
               settings: StationRenderSettings, time: Float, output: MTLTexture, timing: (@Sendable (Double) -> Void)?,
               completion: @escaping @Sendable () -> Void) throws {
-        try prepare(list)
-        guard let refs = references, let poses, let atlas = library.geometry.maps[theme],
+        try prepare(list.parts)
+        guard list.transforms.count == list.parts.count, let refs = references, let poses,
+              let atlas = library.geometry.maps[theme],
               let buffer = library.queue.makeCommandBuffer() else { throw StationMetalLibrary.Failure.badFrame }
+        // StationStage presents exactly one command buffer at a time.
+        upload(list.transforms, to: poses)
         buffer.label = "Workshops · " + theme.rawValue
         var quality = settings.resolved(on: library.device)
         if quality.traces && (traceUnavailable || library.trace == nil) { quality = .high }
