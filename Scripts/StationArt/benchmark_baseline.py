@@ -111,6 +111,12 @@ def prepare(original, temp):
     bench = replace(bench, '"Metal command buffer"', 'ProcessInfo.processInfo.environment["TK_BENCH_FENCED"] == "1" '
                     '? "RealityRenderer GPU event bracket" : "No GPU markers"')
     bench = replace(bench, '["high", "automatic", "performance", "ultra", "cinematic"]', '["2.4.0"]')
+    # 2.4.0 always assigns the scene's original room. Disable the override
+    # rather than changing the old layout or accepting a misleading --room.
+    bench = replace(bench, "let rooms = StationAsset.rooms", "let rooms = [StationAsset]()")
+    bench = replace(bench, "var layout = StationLayout(", "let layout = StationLayout(")
+    bench = replace(bench, "        if let room { layout.theme = room }\n", "")
+    bench = replace(bench, 'world.effectiveQuality?.rawValue ?? "RealityKit"', '"2.4.0"')
     bench = replace(bench, "            try configure(world, quality: options.quality)\n", "")
     bench = bench[:bench.index("    private static func configure(")] + bench[bench.index("    private static func scene("):]
     (source / "CLI/StationBenchmark.swift").write_text(bench)

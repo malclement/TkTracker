@@ -3,9 +3,9 @@
     swift build
     blender -b --factory-startup --python-exit-code 1 --python Scripts/StationArt/reference.py -- --out /tmp/refs
 
-Compare Observatory to --live --live-count 1 --angle -1 --width 860 --height 620
---no-labels. ClockHall, Archive and Glasshouse use --follow --island 0, 1
-and 2 respectively, instead of --live --live-count 1 --angle -1.
+Compare solo rooms with --room NAME --live --live-count 1 --angle -1
+--width 860 --height 620 --no-labels. ClockHall, Archive and Glasshouse use
+--follow --island 0, 1 and 2 respectively in place of the live and angle flags.
 This is a lighting reference. It uses full path visibility, Principled BSDF,
 and AgX instead of the real-time shadow, reflection and display operators.
 """
@@ -223,7 +223,7 @@ def render(name, frame, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--asset", choices=("Observatory", "Glasshouse", "ClockHall", "Archive"))
+    parser.add_argument("--asset", metavar="ROOM", help="Render one room from the native room list, e.g. Loft.")
     parser.add_argument("--samples", type=int, default=64)
     parser.add_argument("--mood", choices=("authored", "daylight", "golden", "overcast", "night"), default="authored")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
@@ -231,8 +231,11 @@ def main():
         parser.error("--samples must be between 1 and 4096")
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
-    for name, frame in capture(args.mood).items():
-        if not args.asset or args.asset == name:
+    frames = capture(args.mood)
+    if args.asset is not None and args.asset not in frames:
+        parser.error("--asset must be one of " + ", ".join(sorted(frames)))
+    for name, frame in frames.items():
+        if args.asset is None or args.asset == name:
             render(name, frame, args)
 
 

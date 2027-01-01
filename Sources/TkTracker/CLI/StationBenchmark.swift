@@ -13,24 +13,33 @@ enum StationBenchmark {
     private static let hz = 15
     private static let scenes = ["team", "live", "pan", "hall", "glass", "archive", "solo"]
     private static let qualities = ["high", "automatic", "performance", "ultra", "cinematic"]
+    private static let rooms = StationAsset.rooms
     private static var usage: String {
         "--workshops-benchmark [--scene all|\(scenes.joined(separator: "|"))] " +
+        (rooms.isEmpty ? "" : "[--room \(rooms.map(\.rawValue).joined(separator: "|"))] ") +
         "[--quality \(qualities.joined(separator: "|"))] [--frames 195] [--width 1440] [--height 1080]"
     }
 
     private struct Options {
         let names: [String]
         let quality: String
+        let room: StationAsset?
         let frames, width, height: Int
 
         @MainActor init?(_ args: [String]) {
             var values: [String: String] = [:]
             var it = args.makeIterator()
             while let flag = it.next() {
-                guard ["--scene", "--quality", "--frames", "--width", "--height"].contains(flag),
+                guard ["--scene", "--room", "--quality", "--frames", "--width", "--height"].contains(flag),
                       let value = it.next(), values.updateValue(value, forKey: flag) == nil else { return nil }
             }
-            let scene = values["--scene"] ?? "all"
+            if let value = values["--room"] {
+                guard let match = rooms.first(where: { $0.rawValue.lowercased() == value.lowercased() }) else { return nil }
+                room = match
+            } else { room = nil }
+            // --room alone compares a single active desk. An explicit scene
+            // keeps its original roster and movement in the chosen room.
+            let scene = values["--scene"] ?? (room == nil ? "all" : "solo")
             quality = values["--quality"] ?? qualities[0]
             guard scene == "all" || scenes.contains(scene), qualities.contains(quality),
                   let count = Int(values["--frames"] ?? "195"), (1...1800).contains(count),
@@ -62,7 +71,7 @@ enum StationBenchmark {
     }
 
     private struct Result: Encodable {
-        let scene, room: String
+        let scene, room, effectiveQuality: String
         let seats, sampledPeakMetalBytes: Int
         let mainThreadCPUMs, submissionWallMs, gpuMs, frameWallMs: Distribution?
     }
@@ -110,10 +119,12 @@ enum StationBenchmark {
             // Reset the visitor's route and all temporal history for each camera.
             let world = try StationWorld(kit: kit)
             try configure(world, quality: options.quality)
-            results.append(try await measure(name, frames: options.frames, world: world, output: output))
+            let layout = scene(name, room: options.room)
+            results.append(try await measure(name, layout: layout, frames: options.frames, world: world, output: output))
         }
         return Report(gpu: device.name, osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
-                      requestedQuality: options.quality, gpuMeasurement: gpuSource,
+                      requestedQuality: options.quality,
+                      gpuMeasurement: results.first?.effectiveQuality == "RealityKit" ? "No GPU markers" : gpuSource,
                       unifiedMemory: device.hasUnifiedMemory, rayTracingAPI: device.supportsRaytracing,
                       msaa4: device.supportsTextureSampleCount(4),
                       recommendedWorkingSetBytes: device.recommendedMaxWorkingSetSize,
@@ -134,17 +145,19 @@ enum StationBenchmark {
         }
     }
 
-    private static func scene(_ name: String) -> StationLayout {
+    private static func scene(_ name: String, room: StationAsset?) -> StationLayout {
         let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
         var agents = WorkshopDemo.agents(step: 0, now: now)
         if name == "team" { agents = WorkshopDemo.teamwork(now: now) }
         if name == "solo" { agents = agents.filter { $0.sessionID == "studio" } }
         let path = ["archive": "/Demo/Portfolio", "hall": "/Demo/TkTracker", "glass": "/Demo/TrailForge"][name]
-        return StationLayout(projects: StationDeskIndex(agents).projects, path: path, page: 0)
+        var layout = StationLayout(projects: StationDeskIndex(agents).projects, path: path, page: 0)
+        if let room { layout.theme = room }
+        return layout
     }
 
-    private static func measure(_ name: String, frames: Int, world: StationWorld, output: MTLTexture) async throws -> Result {
-        let layout = scene(name)
+    private static func measure(_ name: String, layout: StationLayout, frames: Int, world: StationWorld,
+                                output: MTLTexture) async throws -> Result {
         let size = CGSize(width: output.width, height: output.height)
         var cpu = [Double](), submission = [Double](), gpu = [Double](), wall = [Double]()
         var peak = 0
@@ -178,7 +191,9 @@ enum StationBenchmark {
             if let ms = timestamp.withLock({ $0 }), ms.isFinite, ms > 0 { gpu.append(ms) }
             peak = max(peak, output.device.currentAllocatedSize)
         }
-        return Result(scene: name, room: layout.theme.rawValue, seats: layout.seats.count, sampledPeakMetalBytes: peak,
+        return Result(scene: name, room: layout.theme.rawValue,
+                      effectiveQuality: world.effectiveQuality?.rawValue ?? "RealityKit",
+                      seats: layout.seats.count, sampledPeakMetalBytes: peak,
                       mainThreadCPUMs: Distribution(cpu), submissionWallMs: Distribution(submission),
                       gpuMs: Distribution(gpu), frameWallMs: Distribution(wall))
     }

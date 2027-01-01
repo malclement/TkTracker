@@ -40,11 +40,18 @@ enum Reference {
         let solo = Array(roster.filter(\.isOnLiveFloor).prefix(1))
         let projects = StationDeskIndex(roster).projects
         var frames = [String: Frame]()
+        // Preserve the original three project rosters. Every other room uses
+        // the same solo desk, pose and lens so the lighting can be compared.
         let live = StationLayout(projects: StationDeskIndex(solo).projects, path: nil, page: 0)
-        frames[live.theme.rawValue] = capture(live, angle: -1)
-        for project in projects {
-            let layout = StationLayout(projects: projects, path: project.path, page: 0)
-            frames[layout.theme.rawValue] = capture(layout, angle: 0)
+        for room in StationAsset.rooms {
+            if let project = projects.first(where: { StationLayout.theme(for: $0) == room }) {
+                let layout = StationLayout(projects: projects, path: project.path, page: 0)
+                frames[room.rawValue] = capture(layout, angle: 0)
+            } else {
+                var layout = live
+                layout.theme = room
+                frames[room.rawValue] = capture(layout, angle: -1)
+            }
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
