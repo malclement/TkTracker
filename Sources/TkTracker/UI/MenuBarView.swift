@@ -42,7 +42,7 @@ struct MenuBarView: View {
             footer(stats)
         }
         .padding(.vertical, 12)
-        .frame(width: 360)
+        .frame(width: 380)
         .background(alignment: .top) { glow(live) }
         .observeStation(when: !showsCosts)
     }
@@ -68,7 +68,8 @@ struct MenuBarView: View {
 
     private func header(_ stats: DashboardStats) -> some View {
         HStack(spacing: 8) {
-            Eyebrow(text: Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+            Image(systemName: "chart.bar.fill").foregroundStyle(Theme.accent)
+            Text("TkTracker").font(.headline)
             Spacer()
             if store.showsSourceScope {
                 sourceScopeMenu
@@ -120,11 +121,25 @@ struct MenuBarView: View {
 
     private func hero(_ stats: DashboardStats) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(Format.money(stats.todayCost))
-                .font(Theme.metric(38))
-                .contentTransition(.numericText(value: stats.todayCost))
-                .animation(.snappy(duration: 0.4), value: stats.todayCost)
-            Text("\(Format.tokens(stats.todayTotals.total)) tokens · \(stats.todayTotals.messages) messages today")
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
+                Text(Format.money(stats.todayCost))
+                    .font(Theme.metric(34, weight: .bold))
+                    .contentTransition(.numericText(value: stats.todayCost))
+                    .animation(reduceMotion ? nil : .snappy(duration: 0.4), value: stats.todayCost)
+                Text("Today").font(.headline).foregroundStyle(.secondary)
+                Spacer()
+                Text(Date.now.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if !store.reportFilter.project.isEmpty || !store.reportFilter.model.isEmpty {
+                Button("Filtered usage · Show all") {
+                    var filter = store.reportFilter
+                    filter.project = ""
+                    filter.model = ""
+                    store.reportFilter = filter
+                }.buttonStyle(.link).font(.caption)
+            }
+            Text("\(Format.tokens(stats.todayTotals.total)) tokens · \(stats.todayTotals.messages) messages")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -134,7 +149,7 @@ struct MenuBarView: View {
             if store.sourceScope == .all, claudeToday > 0.0005, codexToday > 0.0005 {
                 Text("Claude Code \(Format.money(claudeToday)) · Codex \(Format.money(codexToday))")
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             }
 
             let showBurn = stats.activeSessions > 0 && stats.burnRatePerHour > 0.01
@@ -227,7 +242,7 @@ struct MenuBarView: View {
 
     private func openStation(_ id: String? = nil) {
         store.workshopFocusID = id
-        store.dashboardSection = .workshops
+        store.navigation.show(.workshops)
         openWindow(id: "dashboard")
         WindowFocus.promote()
     }
@@ -237,7 +252,7 @@ struct MenuBarView: View {
             if stats.liveSessions.isEmpty {
                 Text("No active sessions — costs update live while \(liveToolNames) runs.")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
             } else {
                 ForEach(stats.liveSessions) { session in
                     HStack(spacing: 8) {
@@ -260,7 +275,7 @@ struct MenuBarView: View {
                         }
                     }
                 }
-                .animation(.snappy(duration: 0.4), value: stats.liveSessions.map(\.cost))
+                .animation(reduceMotion ? nil : .snappy(duration: 0.4), value: stats.liveSessions.map(\.cost))
             }
         }
         .padding(.horizontal, 16)
@@ -276,18 +291,18 @@ struct MenuBarView: View {
     private func footer(_ stats: DashboardStats) -> some View {
         HStack(spacing: 10) {
             Button {
+                store.navigation.show(.overview)
                 openWindow(id: "dashboard")
                 WindowFocus.promote()
             } label: {
-                Label("Dashboard", systemImage: "rectangle.on.rectangle")
+                Label("Overview", systemImage: "chart.pie")
             }
             .buttonStyle(.borderedProminent)
-            .controlSize(.small)
             .keyboardShortcut("d", modifiers: .command)
 
             Text("All time \(Format.money(stats.allTimeCost))")
                 .font(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
 
             Spacer()
 

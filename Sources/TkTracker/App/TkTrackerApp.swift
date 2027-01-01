@@ -20,15 +20,22 @@ struct TkTrackerApp: App {
 
         Window("TkTracker", id: "dashboard") {
             DashboardView()
+                .onAppear { WindowFocus.promote() }
+                .onDisappear { WindowFocus.demoteIfNoWindows() }
                 .environment(UsageStore.shared)
                 .frame(minWidth: 940, minHeight: 580)
         }
-        .defaultSize(width: 1080, height: 680)
+        .defaultSize(width: 1180, height: 800)
+        .commands {
+            SidebarCommands()
+            DashboardCommands()
+        }
         .defaultLaunchBehavior(CommandLine.arguments.contains("--dashboard") || Bundle.main.bundleIdentifier?.hasSuffix(".preview") == true ? .presented : .suppressed)
         .restorationBehavior(.disabled)
 
         Settings {
             SettingsView()
+                .onAppear { NSApp.activate() }
                 .environment(UsageStore.shared)
         }
     }
@@ -55,6 +62,7 @@ private struct MenuBarLabel: View {
         .accessibilityValue(store.menuBarAccessibilityValue)
         .task { await store.startIfNeeded() }
         .onReceive(NotificationCenter.default.publisher(for: .tkTrackerOpenDashboard)) { _ in
+            store.navigation.show(.overview)
             openWindow(id: "dashboard")
             WindowFocus.promote()
         }

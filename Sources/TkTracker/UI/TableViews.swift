@@ -31,13 +31,20 @@ struct ProjectsView: View {
     @State private var sortOrder = [KeyPathComparator(\ProjectRow.cost, order: .reverse)]
     @State private var selection = Set<ProjectRow.ID>()
 
-    private var rows: [ProjectRow] { store.stats.projects.sorted(using: sortOrder) }
+    private var rows: [ProjectRow] {
+        let query = store.navigation.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return store.stats.projects.filter {
+            query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) || $0.path.localizedCaseInsensitiveContains(query)
+        }.sorted(using: sortOrder)
+    }
 
     var body: some View {
-        Table(rows, selection: $selection, sortOrder: $sortOrder) {
+        let rows = self.rows
+        let selected = rows.first { selection.contains($0.id) }
+        return Table(rows, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Project", value: \.name) { p in
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(p.name)
+                    Text(p.name).fontWeight(.medium).lineLimit(1).help(p.path)
                     Text(p.path)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -49,20 +56,20 @@ struct ProjectsView: View {
             TableColumn("Sessions", value: \.sessions) { p in
                 Text(String(p.sessions)).monospacedDigit()
             }
-            .width(min: 60, ideal: 66, max: 80)
+            .width(min: 54, ideal: 58, max: 69)
             TableColumn("Last active", value: \.lastActiveSort) { p in
                 Text(p.lastActive.map { Format.timeAgo($0) } ?? "—")
                     .foregroundStyle(.secondary)
             }
-            .width(min: 80, ideal: 92, max: 120)
+            .width(min: 75, ideal: 82, max: 105)
             TableColumn("Tokens", value: \.tokensSort) { p in
                 Text(Format.tokens(p.totals.total)).monospacedDigit()
             }
-            .width(min: 66, ideal: 76, max: 96)
+            .width(min: 54, ideal: 60, max: 76)
             TableColumn("Cost", value: \.cost) { p in
-                Text(Format.money(p.cost)).monospacedDigit()
+                Text(Format.money(p.cost)).fontWeight(.medium).monospacedDigit()
             }
-            .width(min: 66, ideal: 78, max: 100)
+            .width(min: 55, ideal: 64, max: 82)
             TableColumn("Share", value: \.share) { p in
                 HStack(spacing: 7) {
                     ShareBar(fraction: p.share)
@@ -72,13 +79,14 @@ struct ProjectsView: View {
                         .frame(width: 34, alignment: .trailing)
                 }
             }
-            .width(min: 100, ideal: 130, max: 170)
+            .width(min: 72, ideal: 100, max: 170)
         }
         .tableStyle(.inset)
-        .alternatingRowBackgrounds(.enabled)
+        .alternatingRowBackgrounds(.disabled)
+        .environment(\.defaultMinListRowHeight, 42)
         .contextMenu(forSelectionType: ProjectRow.ID.self) { ids in
             if let row = rows.first(where: { ids.contains($0.id) }) {
-                Button("Show Sessions") { store.showSessions(filteredBy: row.name) }
+                Button("Show Sessions") { store.navigation.inspect(.project(row.projectDir)) }
                 if row.path.hasPrefix("~") || row.path.hasPrefix("/") {
                     Button("Reveal in Finder") {
                         let expanded = (row.path as NSString).expandingTildeInPath
@@ -89,25 +97,21 @@ struct ProjectsView: View {
         } primaryAction: { ids in
             // Double-click drills into the project's sessions.
             if let row = rows.first(where: { ids.contains($0.id) }) {
-                store.showSessions(filteredBy: row.name)
+                store.navigation.inspect(.project(row.projectDir))
             }
         }
         .overlay {
             if rows.isEmpty {
-                ContentUnavailableView(
-                    "No activity in this range",
-                    systemImage: "folder",
-                    description: Text("Pick a wider range to see earlier projects.")
-                )
+                ReportEmptyState(title: "No projects in this report", icon: "folder")
             }
         }
-        .background(Theme.canvas)
-        .navigationTitle("Projects")
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                FilterBar()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ReportTableBar(count: rows.count, cost: rows.reduce(0) { $0 + $1.cost },
+                           prompt: "Search projects or paths", hasSelection: selected != nil) {
+                if let row = selected { store.navigation.inspect(.project(row.projectDir)) }
             }
         }
+        .background(Theme.paper)
     }
 }
 
@@ -117,14 +121,16 @@ struct SessionsView: View {
     @Environment(UsageStore.self) private var store
     @State private var sortOrder = [KeyPathComparator(\SessionRow.lastActiveSort, order: .reverse)]
     @State private var selection = Set<SessionRow.ID>()
+    @State private var compact = true
 
     private var rows: [SessionRow] {
-        var r = store.stats.sessions
-        let q = store.sessionSearch.lowercased()
+        var r = store.sessionRows
+        let q = store.navigation.search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !q.isEmpty {
             r = r.filter {
                 $0.title.lowercased().contains(q)
                     || $0.projectName.lowercased().contains(q)
+                    || $0.modelShortName.lowercased().contains(q)
                     || $0.model.lowercased().contains(q)
                     || $0.source.displayName.lowercased().contains(q)
                     || ($0.gitBranch?.lowercased().contains(q) ?? false)
@@ -140,80 +146,9 @@ struct SessionsView: View {
     }
 
     var body: some View {
-        @Bindable var store = store
-        Table(rows, selection: $selection, sortOrder: $sortOrder) {
-            TableColumn("Session", value: \.title) { s in
-                HStack(spacing: 6) {
-                    if s.isLive { LiveDot() }
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(s.title).lineLimit(1)
-                        Text(s.projectName
-                             + (showsSourceInCaption ? " · \(s.source.displayName)" : "")
-                             + (s.missing ? " · history" : ""))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .padding(.vertical, 2)
-            }
-            TableColumn("Model", value: \.modelShortName) { s in
-                HStack(spacing: 5) {
-                    Swatch(color: store.colorScale.color(for: s.modelShortName, family: s.family))
-                    Text(s.modelShortName)
-                        .font(.callout)
-                }
-            }
-            .width(min: 84, ideal: 96, max: 120)
-            TableColumn("Branch", value: \.branchSort) { s in
-                if let branch = s.gitBranch, !branch.isEmpty {
-                    Text(branch)
-                        .font(.callout.monospaced())
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(branch)
-                } else {
-                    Text("—").foregroundStyle(.tertiary)
-                }
-            }
-            .width(min: 80, ideal: 110, max: 180)
-            TableColumn("Last active", value: \.lastActiveSort) { s in
-                Text(s.lastActive.map { Format.timeAgo($0) } ?? "—")
-                    .foregroundStyle(.secondary)
-            }
-            .width(min: 80, ideal: 92, max: 120)
-            TableColumn("Duration", value: \.durationSort) { s in
-                // Elapsed wall-clock, not billed time — paired with $/h so the
-                // number is read as intensity rather than as effort.
-                if let duration = s.duration {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(Format.duration(duration)).monospacedDigit()
-                        if let rate = s.costPerHour {
-                            Text("\(Format.money(rate))/h")
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                } else {
-                    Text("—").foregroundStyle(.tertiary)
-                }
-            }
-            .width(min: 70, ideal: 82, max: 110)
-            TableColumn("Context", value: \.contextSort) { s in
-                ContextGauge(fraction: s.contextFraction)
-            }
-            .width(min: 78, ideal: 86, max: 110)
-            TableColumn("Tokens", value: \.tokensSort) { s in
-                Text(Format.tokens(s.totals.total)).monospacedDigit()
-            }
-            .width(min: 66, ideal: 76, max: 96)
-            TableColumn("Cost", value: \.cost) { s in
-                Text(Format.money(s.cost)).monospacedDigit()
-            }
-            .width(min: 66, ideal: 78, max: 100)
-        }
-        .tableStyle(.inset)
-        .alternatingRowBackgrounds(.enabled)
+        let rows = self.rows
+        let selected = rows.first { selection.contains($0.id) }
+        return sessionTable(rows)
         .contextMenu(forSelectionType: SessionRow.ID.self) { ids in
             if let row = rows.first(where: { ids.contains($0.id) }) {
                 if let cwd = row.cwd {
@@ -232,37 +167,121 @@ struct SessionsView: View {
         } primaryAction: { ids in
             store.selectedSession = rows.first { ids.contains($0.id) }?.path
         }
-        .onChange(of: selection) { _, _ in }
         .sheet(isPresented: Binding(get: { store.selectedSession != nil }, set: { if !$0 { store.selectedSession = nil } })) {
             if let digest = store.allDigests.first(where: { $0.path == store.selectedSession }) {
                 SessionDetailView(digest: digest, allDigests: store.allDigests)
+            } else {
+                VStack(spacing: 12) {
+                    Text("No session details are available for this history.")
+                    Button("Done") { store.selectedSession = nil }.keyboardShortcut(.cancelAction)
+                }.padding(28)
             }
         }
         .overlay {
             if rows.isEmpty {
-                if store.sessionSearch.isEmpty {
-                    ContentUnavailableView(
-                        "No sessions in this range",
-                        systemImage: "bubble.left.and.text.bubble.right",
-                        description: Text("Pick a wider range to see earlier sessions.")
-                    )
-                } else {
-                    ContentUnavailableView.search(text: store.sessionSearch)
+                ReportEmptyState(title: "No sessions in this report", icon: "bubble.left")
+            }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ReportTableBar(count: rows.count, cost: rows.reduce(0) { $0 + $1.cost },
+                           prompt: "Title, project, branch or model", hasSelection: selected != nil) {
+                if let row = selected { store.selectedSession = row.path }
+            }
+        }
+        .background(Theme.paper)
+    }
+
+    private func sessionLabel(_ s: SessionRow) -> some View {
+        var parts = [s.projectName]
+        if showsSourceInCaption { parts.append(s.source.displayName) }
+        if compact, let branch = s.gitBranch { parts.append(branch) }
+        if s.missing { parts.append("history") }
+        return HStack(spacing: 6) {
+            if s.isLive { LiveDot() }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(s.title).fontWeight(.medium).lineLimit(1).help(s.title)
+                Text(parts.joined(separator: " · ")).help(parts.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func sessionTable(_ rows: [SessionRow]) -> some View {
+        Table(rows, selection: $selection, sortOrder: $sortOrder) {
+            TableColumn("Session", value: \.title) { s in
+                sessionLabel(s)
+            }
+            .width(min: 175, ideal: 190)
+            TableColumn("Model", value: \.modelShortName) { s in
+                HStack(spacing: 5) {
+                    Swatch(color: store.colorScale.color(for: s.modelShortName, family: s.family))
+                    Text(s.modelShortName)
+                        .font(.callout)
                 }
             }
-        }
-        .background(Theme.canvas)
-        .navigationTitle("Sessions")
-        .searchable(
-            text: $store.sessionSearch,
-            placement: .toolbar,
-            prompt: "Title, project, branch or model"
-        )
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                FilterBar()
+            .width(min: 83, ideal: 90, max: 106)
+            if !compact {
+                TableColumn("Branch", value: \.branchSort) { s in
+                    if let branch = s.gitBranch, !branch.isEmpty {
+                        Text(branch)
+                            .font(.callout.monospaced())
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(branch)
+                    } else {
+                        Text("—").foregroundStyle(.tertiary)
+                    }
+                }
+                .width(min: 78, ideal: 93, max: 130)
             }
+            TableColumn("Last active", value: \.lastActiveSort) { s in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.lastActive.map { Format.timeAgo($0) } ?? "—")
+                    if compact, let duration = s.duration {
+                        Text(Format.duration(duration)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .width(min: 72, ideal: 78, max: 96)
+            if !compact {
+                TableColumn("Duration", value: \.durationSort) { s in
+                    // Elapsed wall-clock, not billed time — paired with $/h so the
+                    // number is read as intensity rather than as effort.
+                    if let duration = s.duration {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(Format.duration(duration)).monospacedDigit()
+                            if let rate = s.costPerHour {
+                                Text("\(Format.money(rate))/h")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    } else {
+                        Text("—").foregroundStyle(.tertiary)
+                    }
+                }
+                .width(min: 61, ideal: 68, max: 86)
+            }
+            TableColumn("Context", value: \.contextSort) { s in
+                ContextGauge(fraction: s.contextFraction)
+            }
+            .width(min: 60, ideal: 66, max: 80)
+            TableColumn("Tokens", value: \.tokensSort) { s in
+                Text(Format.tokens(s.totals.total)).monospacedDigit()
+            }
+            .width(min: 54, ideal: 56, max: 70)
+            TableColumn("Cost", value: \.cost) { s in
+                Text(Format.money(s.cost)).fontWeight(.medium).monospacedDigit()
+            }
+            .width(min: 56, ideal: 60, max: 74)
         }
+        .tableStyle(.inset)
+        .alternatingRowBackgrounds(.disabled)
+        .environment(\.defaultMinListRowHeight, 42)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 965 } action: { compact = $0 }
     }
 
     private func copyToPasteboard(_ text: String) {
@@ -280,13 +299,21 @@ struct BranchesView: View {
     @State private var sortOrder = [KeyPathComparator(\BranchRow.cost, order: .reverse)]
     @State private var selection = Set<BranchRow.ID>()
 
-    private var rows: [BranchRow] { store.stats.branches.sorted(using: sortOrder) }
+    private var rows: [BranchRow] {
+        let query = store.navigation.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return store.stats.branches.filter {
+            query.isEmpty || $0.branch.localizedCaseInsensitiveContains(query) || $0.projectName.localizedCaseInsensitiveContains(query)
+        }.sorted(using: sortOrder)
+    }
 
     var body: some View {
-        Table(rows, selection: $selection, sortOrder: $sortOrder) {
+        let rows = self.rows
+        let selected = rows.first { selection.contains($0.id) }
+        return Table(rows, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Branch", value: \.branch) { b in
                 VStack(alignment: .leading, spacing: 1) {
                     Text(b.branch)
+                        .help(b.branch)
                         .font(.body.monospaced())
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -311,15 +338,16 @@ struct BranchesView: View {
             }
             .width(min: 66, ideal: 76, max: 96)
             TableColumn("Cost", value: \.cost) { b in
-                Text(Format.money(b.cost)).monospacedDigit()
+                Text(Format.money(b.cost)).fontWeight(.medium).monospacedDigit()
             }
             .width(min: 66, ideal: 78, max: 100)
         }
         .tableStyle(.inset)
-        .alternatingRowBackgrounds(.enabled)
+        .alternatingRowBackgrounds(.disabled)
+        .environment(\.defaultMinListRowHeight, 42)
         .contextMenu(forSelectionType: BranchRow.ID.self) { ids in
             if let row = rows.first(where: { ids.contains($0.id) }) {
-                Button("Show Sessions") { store.showSessions(filteredBy: row.branch) }
+                Button("Show Sessions") { store.navigation.inspect(.branch(project: row.projectId ?? row.projectName, name: row.branch)) }
                 Button("Copy Branch Name") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(row.branch, forType: .string)
@@ -327,25 +355,21 @@ struct BranchesView: View {
             }
         } primaryAction: { ids in
             if let row = rows.first(where: { ids.contains($0.id) }) {
-                store.showSessions(filteredBy: row.branch)
+                store.navigation.inspect(.branch(project: row.projectId ?? row.projectName, name: row.branch))
             }
         }
         .overlay {
             if rows.isEmpty {
-                ContentUnavailableView(
-                    "No branch data in this range",
-                    systemImage: "arrow.triangle.branch",
-                    description: Text("Sessions record a branch only when they run inside a git repository.")
-                )
+                ReportEmptyState(title: "No branches in this report", icon: "arrow.triangle.branch", explanation: "Branches appear when requests run inside a Git repository.")
             }
         }
-        .background(Theme.canvas)
-        .navigationTitle("Branches")
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                FilterBar()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ReportTableBar(count: rows.count, cost: rows.reduce(0) { $0 + $1.cost },
+                           prompt: "Search branches or projects", hasSelection: selected != nil) {
+                if let row = selected { store.navigation.inspect(.branch(project: row.projectId ?? row.projectName, name: row.branch)) }
             }
         }
+        .background(Theme.paper)
     }
 }
 
@@ -355,16 +379,25 @@ struct ModelsView: View {
     @Environment(UsageStore.self) private var store
     @State private var sortOrder = [KeyPathComparator(\ModelRow.cost, order: .reverse)]
 
-    private var rows: [ModelRow] { store.stats.models.sorted(using: sortOrder) }
+    @State private var selection = Set<ModelRow.ID>()
+
+    private var rows: [ModelRow] {
+        let query = store.navigation.search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return store.stats.models.filter {
+            query.isEmpty || $0.model.localizedCaseInsensitiveContains(query) || $0.shortName.localizedCaseInsensitiveContains(query)
+        }.sorted(using: sortOrder)
+    }
 
     var body: some View {
-        Table(rows, sortOrder: $sortOrder) {
+        let rows = self.rows
+        let selected = rows.first { selection.contains($0.id) }
+        return Table(rows, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Model", value: \.shortName) { m in
                 HStack(spacing: 7) {
                     Swatch(color: store.colorScale.color(for: m.shortName, family: m.family))
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
-                            Text(m.shortName)
+                            Text(m.shortName).fontWeight(.medium).lineLimit(1)
                             if !m.hasPricing {
                                 Text("no pricing")
                                     .font(.caption2)
@@ -373,35 +406,36 @@ struct ModelsView: View {
                                     .background(Capsule().fill(Theme.warning.opacity(0.2)))
                             }
                         }
-                        Text(m.model)
+                        Text(m.model).lineLimit(1).truncationMode(.middle).help(m.model)
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                     }
                 }
                 .padding(.vertical, 2)
             }
+            .width(min: 126, ideal: 150)
             TableColumn("Input") { m in
                 Text(Format.tokens(m.totals.input)).monospacedDigit()
             }
-            .width(min: 60, ideal: 70, max: 90)
+            .width(min: 46, ideal: 56, max: 70)
             TableColumn("Output") { m in
                 Text(Format.tokens(m.totals.output)).monospacedDigit()
             }
-            .width(min: 60, ideal: 70, max: 90)
+            .width(min: 46, ideal: 56, max: 70)
             TableColumn("Cache r / w") { m in
                 Text("\(Format.tokens(m.totals.cacheRead)) / \(Format.tokens(m.totals.cacheWrite))")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
-            .width(min: 100, ideal: 118, max: 150)
+            .width(min: 78, ideal: 99, max: 126)
             TableColumn("Msgs", value: \.totals.messages) { m in
                 Text(String(m.totals.messages)).monospacedDigit()
             }
-            .width(min: 52, ideal: 58, max: 76)
+            .width(min: 40, ideal: 46, max: 60)
             TableColumn("Cost", value: \.cost) { m in
-                Text(Format.money(m.cost)).monospacedDigit()
+                Text(Format.money(m.cost)).fontWeight(.medium).monospacedDigit()
             }
-            .width(min: 66, ideal: 78, max: 100)
+            .width(min: 52, ideal: 63, max: 86)
             TableColumn("Share", value: \.share) { m in
                 HStack(spacing: 7) {
                     ShareBar(fraction: m.share, color: store.colorScale.color(for: m.shortName, family: m.family))
@@ -411,32 +445,36 @@ struct ModelsView: View {
                         .frame(width: 34, alignment: .trailing)
                 }
             }
-            .width(min: 100, ideal: 130, max: 170)
+            .width(min: 68, ideal: 76, max: 135)
         }
         .tableStyle(.inset)
-        .alternatingRowBackgrounds(.enabled)
+        .alternatingRowBackgrounds(.disabled)
+        .environment(\.defaultMinListRowHeight, 42)
+        .contextMenu(forSelectionType: ModelRow.ID.self) { ids in
+            if let id = ids.first {
+                Button("Show Sessions") { store.navigation.inspect(.model(id)) }
+            }
+        } primaryAction: { ids in
+            if let id = ids.first { store.navigation.inspect(.model(id)) }
+        }
         .overlay {
             if rows.isEmpty {
-                ContentUnavailableView(
-                    "No model activity in this range",
-                    systemImage: "cpu",
-                    description: Text("Pick a wider range to see earlier usage.")
-                )
+                ReportEmptyState(title: "No models in this report", icon: "cpu")
             }
         }
-        .background(Theme.canvas)
-        .navigationTitle("Models")
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                FilterBar()
+        .safeAreaInset(edge: .top, spacing: 0) {
+            ReportTableBar(count: rows.count, cost: rows.reduce(0) { $0 + $1.cost },
+                           prompt: "Search models", hasSelection: selected != nil) {
+                if let row = selected { store.navigation.inspect(.model(row.model)) }
             }
         }
+        .background(Theme.paper)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 Divider()
-                Text("API-equivalent estimates use the bundled model, cache, service-tier and context rates. Missing tiers assume standard rates; unpriced usage makes totals partial. Subscription payments and observed provider quotas are separate. Review or override rates in Settings → Pricing.")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                Text("API-equivalent estimates use standard rates for missing tiers. Unpriced models make totals partial. Review rates in Settings → Pricing.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
