@@ -28,7 +28,7 @@ pick = random.choice
 brass, gold, dark, ink, cream = "d89047", "f5bd66", "1b2337", "161327", "ffebc6"
 navy, oak, walnut, chestnut = "253e54", "a45634", "66352c", "844028"
 bookcols = ["325c69", "579c8e", "a63d30", "c17a3e", "704257", "283653", "dbac70", "426977", "df7940"]
-ROOM_MODULES = ("Studio", "Harbor", "Lodge", "Loft", "Nook", "Reef", "Orbit", "Bakery")
+ROOM_MODULES = ("Studio", "Harbor", "Lodge", "Loft", "Nook", "Reef", "Orbit", "Bakery", "Atelier", "Machiya", "Tower")
 
 
 def reset(seed=26):
