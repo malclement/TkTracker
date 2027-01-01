@@ -10,7 +10,22 @@ final class StationKit {
 
     static let shared = Task { try await StationKit() }
     private var models: [StationAsset: Entity] = [:]
-    let sky: EnvironmentResource
+    private(set) var sky: EnvironmentResource?
+    private(set) var metal: StationMetalLibrary?
+    // Avoid loading the entire USD gallery and its environment when the
+    // renderer needs only the armature. Shader compilation is off the UI thread.
+    static let live = Task { @MainActor in
+        do {
+            let library = try await Task.detached(priority: .userInitiated) { try StationMetalLibrary() }.value
+            return StationKit(library)
+        } catch {
+            NSLog("Workshop Metal setup failed, using RealityKit: %@", String(describing: error))
+            return try await shared.value
+        }
+    }
+
+    private init(_ library: StationMetalLibrary) { metal = library }
+    var people: Entity? { models[.people] }
 
     private init() async throws {
         for asset in StationAsset.allCases {
@@ -62,7 +77,11 @@ final class StationWorld {
         return frame
     }
 
-    let renderer: RealityRenderer
+    private let renderer: RealityRenderer?
+    private let metal: StationMetalFrame?
+    var settings = StationRenderSettings()
+    var renderingWithMetal: Bool { metal != nil }
+    var effectiveQuality: StationQuality? { metal?.effectiveQuality }
     private let kit: StationKit
     private let camera = Entity()
     private let key = DirectionalLight()
@@ -84,7 +103,14 @@ final class StationWorld {
 
     init(kit: StationKit) throws {
         self.kit = kit
-        renderer = try RealityRenderer()
+        if let library = kit.metal {
+            metal = StationMetalFrame(library)
+            renderer = nil
+            return
+        }
+        metal = nil
+        let renderer = try RealityRenderer()
+        self.renderer = renderer
         renderer.entities.append(contentsOf: [stage, camera, key, fill, lamp])
         renderer.activeCamera = camera
         renderer.cameraSettings.antialiasing = .multisample4X
@@ -106,9 +132,11 @@ final class StationWorld {
         let switched = path != layout.project?.path
         if switched || theme != layout.theme {
             room?.removeFromParent()
-            let model = kit[layout.theme].clone(recursive: true)
-            stage.addChild(model)
-            room = model
+            if metal == nil {
+                let model = kit[layout.theme].clone(recursive: true)
+                stage.addChild(model)
+                room = model
+            }
             theme = layout.theme
             path = layout.project?.path
             for old in occupants.values { old.root.removeFromParent() }
@@ -120,9 +148,11 @@ final class StationWorld {
         if layout.isLive && layout.seats.isEmpty {
             if vacantDesk == nil {
                 let desk = Entity()
-                let model = kit[.workstation].clone(recursive: true)
-                model.findEntity(named: "ScreenContent")?.isEnabled = false
-                desk.addChild(model)
+                if metal == nil {
+                    let model = kit[.workstation].clone(recursive: true)
+                    model.findEntity(named: "ScreenContent")?.isEnabled = false
+                    desk.addChild(model)
+                }
                 desk.position = StationLayout.soloChair
                 desk.orientation = simd_quatf(angle: StationLayout.soloYaw, axis: [0, 1, 0])
                 stage.addChild(desk)
@@ -154,6 +184,7 @@ final class StationWorld {
     }
 
     private func illuminate(_ theme: StationAsset) {
+        guard let renderer else { return }
         if theme == .observatory {
             renderer.lighting.intensityExponent = 2.26
             key.light.color = NSColor(srgbRed: 1, green: 0.84, blue: 0.71, alpha: 1)
@@ -176,6 +207,7 @@ final class StationWorld {
 
     private func project(_ lens: StationCamera) {
         guard lastLens != lens else { return }
+        if metal != nil { lastLens = lens; return }
         var projection = OrthographicCameraComponent()
         projection.scaleDirection = .horizontal
         projection.scale = lens.halfWidth
@@ -187,7 +219,8 @@ final class StationWorld {
     }
 
     func render(to texture: MTLTexture, seconds: TimeInterval, reducedMotion: Bool,
-                following id: String? = nil, completion: @escaping @Sendable () -> Void) throws {
+                following id: String? = nil, timing: (@Sendable (Double) -> Void)? = nil,
+                completion: @escaping @Sendable () -> Void) throws {
         visit = reducedMotion ? nil : visits.frame(at: seconds)
         if let baseLens, let layout {
             project(baseLens.following(visit, id: id, in: layout))
@@ -196,6 +229,21 @@ final class StationWorld {
             person.animate(seconds: seconds, reducedMotion: reducedMotion, visit: visit, kit: kit)
         }
         hasMotion = !reducedMotion && (visit != nil || occupants.values.contains { $0.moves })
+        if let metal, let library = kit.metal, let theme, let lastLens, let layout {
+            let lighting = StationLighting(theme: theme, mood: settings.mood)
+            var list = StationDrawList(geometry: library.geometry)
+            list.lights = lighting.fixtures(theme)
+            try list.add(theme.rawValue)
+            if let vacantDesk {
+                try list.workstation(vacantDesk.transform.matrix, chair: vacantDesk.transform.matrix, active: false)
+            }
+            // Stable seat order is the GPU instance order, even during a visit.
+            for seat in layout.seats { try occupants[seat.id]?.append(to: &list) }
+            try metal.draw(list, lighting: lighting, theme: theme, camera: lastLens, settings: settings,
+                           output: texture, timing: timing, completion: completion)
+            return
+        }
+        guard let renderer else { throw StationMetalLibrary.Failure.badFrame }
         let output = try RealityRenderer.CameraOutput(.singleProjection(colorTexture: texture))
         let delta = min(0.1, max(0, seconds - (lastTime ?? seconds)))
         lastTime = seconds
@@ -219,18 +267,18 @@ final class StationWorld {
 
         init(seat: StationLayout.Seat, kit: StationKit) {
             self.seat = seat
-            actor = StationActor(kit: kit[.people], agent: seat.agent)
+            actor = StationActor(kit: kit.people, agent: seat.agent)
             actor.root.position = seat.position
             actor.root.scale = .init(repeating: seat.scale)
             actor.root.orientation = simd_quatf(angle: seat.orientation, axis: [0, 1, 0])
             root.addChild(actor.root)
             if seat.seated || seat.solo {
-                let model = kit[.workstation].clone(recursive: true)
+                let model = kit.metal == nil ? kit[.workstation].clone(recursive: true) : Entity()
                 model.findEntity(named: "ScreenContent")?.isEnabled = seat.agent.state.isWorking
                 desk.addChild(model)
                 // A close desk gets a small cool bounce from the lit panel.
                 // Keep crowded rooms under the light budget.
-                if seat.scale >= 0.8 && seat.agent.state.isWorking {
+                if kit.metal == nil && seat.scale >= 0.8 && seat.agent.state.isWorking {
                     let screen = PointLight()
                     screen.position = [0, 1.17, 0.78]
                     screen.light.color = NSColor(srgbRed: 0.51, green: 0.85, blue: 1, alpha: 1)
@@ -238,7 +286,13 @@ final class StationWorld {
                     screen.light.attenuationRadius = 0.93
                     desk.addChild(screen)
                 }
-                chair = model.findEntity(named: "Chair")
+                if kit.metal == nil {
+                    chair = model.findEntity(named: "Chair")
+                } else {
+                    let pivot = Entity()
+                    desk.addChild(pivot)
+                    chair = pivot
+                }
                 if let chair {
                     chairRest = Transform(matrix: chair.transformMatrix(relativeTo: desk))
                 }
@@ -246,6 +300,24 @@ final class StationWorld {
                 desk.scale = .init(repeating: seat.scale)
                 desk.orientation = simd_quatf(angle: seat.yaw, axis: [0, 1, 0])
                 root.addChild(desk)
+            }
+        }
+
+        func append(to list: inout StationDrawList) throws {
+            if desk.isEnabled, let chair {
+                try list.workstation(desk.transform.matrix, chair: chair.transformMatrix(relativeTo: root),
+                                     active: seat.agent.state.isWorking)
+            }
+            let person = walk?.actor ?? (actor.root.isEnabled ? actor : visitor)
+            guard let person, person.root.isEnabled else { return }
+            for (name, joint) in person.joints {
+                let matrix = joint.transformMatrix(relativeTo: root)
+                try list.add(name, matrix)
+                if joint.name.hasPrefix("Shoe") {
+                    let foot = matrix * SIMD4<Float>(0,-0.149,0.07,1)
+                    let strength = max(0, 1 - foot.y / (0.32 * seat.scale))
+                    list.contacts.append([foot.x,foot.z,0.25 * seat.scale,0.63 * strength])
+                }
             }
         }
 
@@ -259,7 +331,7 @@ final class StationWorld {
             var standing = seat.agent
             standing.state = .idle
             standing.tool = nil
-            let walker = StationActor(kit: kit[.people], agent: standing)
+            let walker = StationActor(kit: kit.people, agent: standing)
             walker.root.scale = .init(repeating: seat.scale)
             root.addChild(walker.root)
             // In a private room the desk stays in place. Start/end the
@@ -303,7 +375,7 @@ final class StationWorld {
                         var standing = seat.agent
                         standing.state = .idle
                         standing.tool = nil
-                        let walker = StationActor(kit: kit[.people], agent: standing)
+                        let walker = StationActor(kit: kit.people, agent: standing)
                         walker.root.scale = .init(repeating: seat.scale)
                         root.addChild(walker.root)
                         visitor = walker

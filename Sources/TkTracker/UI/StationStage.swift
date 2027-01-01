@@ -76,7 +76,7 @@ final class StationStageView: NSView {
         addSubview(status)
         loading = Task { [weak self] in
             do {
-                let kit = try await StationKit.shared.value
+                let kit = try await StationKit.live.value
                 guard !Task.isCancelled, let self else { return }
                 self.world = try StationWorld(kit: kit)
                 self.drawIfNeeded()

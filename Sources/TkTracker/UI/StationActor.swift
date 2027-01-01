@@ -42,7 +42,10 @@ final class StationActor {
     private let offset: Float
     private var resting = false
 
-    init(kit: Entity, agent: WorkshopAgent) {
+    private(set) var joints: [(String, Entity)] = []
+
+    init(kit: Entity?, agent: WorkshopAgent) {
+        var channels = [(String, Entity)]()
         state = agent.state
         tool = state == .usingTool ? agent.tool : nil
         let hash = Self.seed(agent.id)
@@ -54,8 +57,9 @@ final class StationActor {
         // positions it on the contact sheet. Clones reuse the GPU resources.
         func part(_ piece: String, from look: String, on parent: Entity) -> Entity {
             let resource = "\(look)_\(piece)_mesh"
-            let mesh = kit.findEntity(named: resource)?.clone(recursive: false) ?? Entity()
+            let mesh = kit?.findEntity(named: resource)?.clone(recursive: false) ?? Entity()
             mesh.name = piece
+            channels.append((look + "_" + piece, mesh))
             parent.addChild(mesh)
             return mesh
         }
@@ -76,6 +80,7 @@ final class StationActor {
                          shin: part("Shin" + side, from: trousers, on: body),
                          shoe: part("Shoe" + side, from: trousers, on: body))
         }
+        joints = channels
         animate(seconds: 0, reducedMotion: true)
     }
 

@@ -76,7 +76,7 @@ struct StationRoomPreview: View {
                 if !Task.isCancelled { self?.world = nil }
             }
         }
-        if world == nil { world = try StationWorld(kit: await StationKit.shared.value) }
+        if world == nil { world = try StationWorld(kit: await StationKit.live.value) }
         guard let world, let device = MTLCreateSystemDefaultDevice() else { throw StationKit.Failure.unavailable }
         let width = 720, height = 540
         let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: StationWorld.pixelFormat, width: width,
