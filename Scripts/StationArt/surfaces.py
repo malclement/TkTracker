@@ -64,6 +64,7 @@ METALS = {
     "Chair": {"3c495e"}, "ConservatoryTile": {"dcc490"},
 }
 BUILD = {**room.builders(), "People": people.build}
+MODULAR = ("Annex", "Terrace", "Orbit", "Reef", "Bakery")
 
 
 @lru_cache(None)
@@ -72,15 +73,17 @@ def family(group, raw):
     c, _, emission = raw.partition(":")
     if c in (room.brass, room.gold) or c in METALS.get(group, ()):
         return Surface.METAL
-    if group.startswith(("Annex", "Terrace")):
-        part = group.removeprefix("Annex").removeprefix("Terrace")
+    if group.startswith(MODULAR):
+        part = next(group[len(name):] for name in MODULAR if group.startswith(name))
+        if part in {"Sky", "Satellite", "Fish", "Bubbles"} and emission:
+            return Surface.SCENERY
         if part.startswith("Glow") and emission:
             return Surface.LAMP
         for prefix, kind in (("Wood", Surface.TIMBER), ("Fabric", Surface.CLOTH),
                              ("Ceramic", Surface.CERAMIC), ("Plant", Surface.LEAF),
                              ("Paper", Surface.PAPER), ("Metal", Surface.METAL),
                              ("Glass", Surface.GLASS), ("Plinth", Surface.TIMBER),
-                             ("Tile", Surface.CERAMIC)):
+                             ("Tile", Surface.CERAMIC), ("Plastic", Surface.PLASTIC)):
             if part.startswith(prefix):
                 return kind
     if group in {"StudioSky", "HarborSky", "LodgeSky", "NookSky", "LoftSky"} and emission:
@@ -200,6 +203,14 @@ def animation(group, raw, centre):
         return 13
     if group == "AnnexSteam":
         return 14
+    if group == "ReefFish":
+        return 15
+    if group == "ReefBubbles":
+        return 16
+    if group == "OrbitSatellite":
+        return 17
+    if group == "BakerySteam":
+        return 18
     return 0
 
 

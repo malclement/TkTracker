@@ -15,11 +15,12 @@ import zlib
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 import numpy as np
+from room import ROOM_MODULES
 
 
 SIDE = 1024
 PAD = 2
-ROOMS = ("Archive", "ClockHall", "Glasshouse", "Observatory", "Lodge", "Harbor", "Studio", "Loft", "Nook", "Terrace", "Annex")
+ROOMS = ("Archive", "ClockHall", "Glasshouse", "Observatory", *ROOM_MODULES, "Terrace", "Annex")
 FLOORS = ("Parquet", "Floorboards", "ConservatoryTile", "HarborTatami", "LodgeKilim", "NookFloor", "AnnexFloor", "TerraceFloor")
 NEUTRAL = (0.5 / SIDE,) * 4
 
