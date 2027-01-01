@@ -14,12 +14,24 @@ struct StationRoomPreview: View {
     private struct Key: Hashable {
         let path: String
         let people: [String]
+        let room: StationAsset
+        let settings: StationRenderSettings
     }
 
     var body: some View {
+        TimelineView(.everyMinute) { tick in preview(at: tick.date) }
+    }
+
+    private func preview(at date: Date) -> some View {
         let cast = WorkshopAgent.mostRelevant(project.agents, limit: StationLayout.desksPerPage)
-        let key = Key(path: project.path, people: cast.map { [$0.id, $0.state.rawValue, $0.tool?.rawValue ?? ""].joined(separator: "|") })
-        ZStack {
+        let base = StationLayout(projects: [project], path: project.path, page: 0, preview: cast)
+        let layout = StationAppearance.shared.apply(base, selected: nil, at: date)
+        var settings = StationAppearance.shared.settings
+        settings.pass = .beauty
+        if settings.quality.traces { settings.quality = .high }
+        let key = Key(path: project.path, people: cast.map { [$0.id, $0.state.rawValue, $0.tool?.rawValue ?? ""].joined(separator: "|") },
+                      room: layout.theme, settings: settings)
+        return ZStack {
             Color(red: 0.065, green: 0.095, blue: 0.144)
             if let image {
                 Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFit()
@@ -33,8 +45,7 @@ struct StationRoomPreview: View {
         .accessibilityHidden(true)
         .task(id: key) {
             do {
-                let layout = StationLayout(projects: [project], path: project.path, page: 0, preview: cast)
-                let shot = try await RoomPhotographer.shared.image(layout)
+                let shot = try await RoomPhotographer.shared.image(layout, settings: key.settings)
                 if !Task.isCancelled {
                     image = shot
                     failed = false
@@ -51,24 +62,24 @@ struct StationRoomPreview: View {
 
 /// All visible project tiles share one offscreen renderer, with no animation
 /// timers. Serialize the entire frame, including the asynchronous GPU readback.
-@MainActor private final class RoomPhotographer {
+@MainActor final class RoomPhotographer {
     static let shared = RoomPhotographer()
     private var world: StationWorld?
     private var tail: Task<Void, Never>?
     private var release: Task<Void, Never>?
 
-    func image(_ layout: StationLayout) async throws -> CGImage {
+    func image(_ layout: StationLayout, settings: StationRenderSettings) async throws -> CGImage {
         let previous = tail
         let job = Task {
             await previous?.value
             try Task.checkCancellation()
-            return try await self.take(layout)
+            return try await self.take(layout, settings: settings)
         }
         tail = Task { _ = await job.result }
         return try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
     }
 
-    private func take(_ layout: StationLayout) async throws -> CGImage {
+    private func take(_ layout: StationLayout, settings: StationRenderSettings) async throws -> CGImage {
         release?.cancel()
         defer {
             release = Task { [weak self] in
@@ -84,6 +95,7 @@ struct StationRoomPreview: View {
         d.storageMode = .shared
         d.usage = [.renderTarget, .shaderRead, .shaderWrite]
         guard let texture = device.makeTexture(descriptor: d) else { throw StationKit.Failure.unavailable }
+        world.settings = settings
         world.arrange(layout, seconds: 0, reducedMotion: true)
         world.aim(StationCamera(layout: layout, size: CGSize(width: width, height: height)))
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
