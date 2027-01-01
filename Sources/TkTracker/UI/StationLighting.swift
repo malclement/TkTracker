@@ -90,7 +90,8 @@ struct StationLighting {
         let scene: StationMood
         switch (mood, theme) {
         case (.authored, .glasshouse), (.authored, .harbor), (.authored, .nook), (.authored, .bakery): scene = .daylight
-        case (.authored, .orbit), (.authored, .reef): scene = .night
+        case (.authored, .atelier): scene = .daylight
+        case (.authored, .orbit), (.authored, .reef), (.authored, .tower), (.authored, .machiya): scene = .night
         case (.authored, .archive), (.authored, .loft), (.authored, .studio): scene = .night
         case (.authored, .lodge): scene = .overcast
         case (.authored, _): scene = .golden
@@ -137,6 +138,26 @@ struct StationLighting {
         }
         if mood == .authored {
             switch theme {
+            case .atelier:
+                sky = [0.63, 0.72, 0.85]
+                floor = [0.43, 0.30, 0.19]
+                radiance = [3.47, 3.11, 2.26]
+                sun = [-0.62, 0.85, -1]
+                exterior = [1.25, 1.33, 1.39]
+            case .machiya:
+                sky = [0.25, 0.32, 0.58]
+                exterior = [0.95, 1.09, 1.37]
+                radiance = [0.76, 1.06, 2.06]
+                sun = [-0.29, 0.94, -1]
+                softness = 0.06
+                haze = 0.036
+            case .tower:
+                sky = [0.38, 0.27, 0.63]
+                floor = [0.26, 0.14, 0.26]
+                exterior = [1.21, 0.97, 1.48]
+                radiance = [1.36, 1.02, 2.65]
+                sun = [0.04, 0.71, -1]
+                haze = 0.095
             case .reef:
                 // Cool water and warm pressure lamps. Keep the faces neutral.
                 sky = [0.20, 0.53, 0.66]
@@ -202,6 +223,7 @@ struct StationLighting {
             let flame: Float = 1 + 0.095 * sin(time * 6.1) + 0.045 * sin(time * 12.7)
             lights[0].energy *= SIMD4(flame, flame, flame, 1)
         }
+        if theme == .tower { lights[0].centre.y += 0.069 * sin(time * 1.76) }
         if size == .compact {
             for i in lights.indices {
                 lights[i].centre *= scale
@@ -256,6 +278,17 @@ struct StationLighting {
         case .bakery:
             return [Light([2.12,1.38,-1.23], [1.44,0.33,0.042], range: 1.55, radius: 0.3),
                     Light([-2.23,1.992,-1.345], color * 0.74, range: 1.35, radius: 0.2)]
+        case .atelier:
+            return [Light([-2.248,2.094,-1.329], color * 0.86, range: 1.55, radius: 0.24)]
+        case .machiya:
+            return [Light([2.414,1.961,-1.383], color * 0.58, range: 2.3, radius: 0.23),
+                    Light([1.894,2.212,-1.417], color * 0.49, range: 2.2, radius: 0.23),
+                    Light([-2.46,1.058,1.284], color * 0.7, range: 2.30, radius: 0.24),
+                    Light([-2.60,1.735,0.019], color * 0.29, range: 1.8, radius: 0.61)]
+        case .tower:
+            return [Light([-1.57,1.53,-1.20], [0.04,0.96,0.82], range: 1.56, radius: 0.39),
+                    Light([1.73,1.14,-1.16], [1.36,0.15,0.39], range: 1.85, radius: 0.31),
+                    Light([-2.32,1.15,1.17], color * 0.67, range: 2.0, radius: 0.2)]
         default: return []
         }
     }

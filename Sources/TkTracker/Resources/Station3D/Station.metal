@@ -130,6 +130,32 @@ float3 animateProp(device const Quad *faces, uint index, float3 p, float time) {
             p=at+(p-c)*sin(pi*t);
             break;
         }
+        case 20: { // Only the real windmill turns. Its painted study stays still.
+            float2 center=float2(-0.752,1.995), v=p.xy-center;
+            float a=-time*0.3926991;
+            p.xy=center+float2(v.x*cos(a)-v.y*sin(a),v.x*sin(a)+v.y*cos(a));
+            break;
+        }
+        case 21: { // Keep the snowfall between the two rails of the shoji.
+            float fall=0.185+0.085*sin(c.x*54.03);
+            float phase=fract((c.y-0.525)/2.036-time*fall*0.49116);
+            float3 offset=float3(0.037*sin(2.4*c.x+phase*12.566),0.525+phase*2.036-c.y,0);
+            p=c+(p-c)*smoothstep(0.0,0.038,min(phase,1.0-phase))+offset;
+            break;
+        }
+        case 22: { // Rotate both pages around one spine.
+            float2 center=float2(-1.57,1.71), v=p.xy-center;
+            float a=0.052*sin(time*1.12);
+            p.xy=center+float2(v.x*cos(a)-v.y*sin(a),v.x*sin(a)+v.y*cos(a));
+            p.y+=0.069*sin(time*1.76);
+            break;
+        }
+        case 23: {
+            float phase=fract(0.42*time+7.82*c.x+13.41*c.y);
+            p=c+(p-c)*sin(pi*phase);
+            p.xy+=float2(0.028*sin(phase*6.28),0.132*(phase-0.5));
+            break;
+        }
     }
     return p;
 }
@@ -157,6 +183,11 @@ vertex Projected sceneVertex(uint id [[vertex_id]], constant Frame &f [[buffer(0
     v.position = float4(dot(d,f.right.xyz) * f.right.w, dot(d,f.up.xyz) * f.up.w,
                         0.5 - dot(d,f.eye.xyz) / 24.0, 1.0);
     float3 a = q.p[0], b = q.p[1], h = q.p[3];
+    if ((q.surface.w >> 3)==22 && f.room.x>0) {
+        a=animateProp(faces,ref & 0xfffff,a,f.room.x);
+        b=animateProp(faces,ref & 0xfffff,b,f.room.x);
+        h=animateProp(faces,ref & 0xfffff,h,f.room.x);
+    }
     v.n = normalize(cross((m*float4(b-a,0)).xyz, (m*float4(h-a,0)).xyz));
     v.base = decode(float3(q.paint.rgb)/255.0);
     float4 uv = q.chart;

@@ -70,7 +70,8 @@ struct StationRoomPolicyTests {
                            date: time(23), calendar: calendar)
         }
         let gallery: Set<StationAsset> = [.observatory, .archive, .clockHall, .glasshouse, .harbor,
-                                          .lodge, .studio, .nook, .loft, .bakery, .orbit, .reef]
+                                          .lodge, .studio, .nook, .loft, .bakery, .orbit, .reef,
+                                          .machiya, .atelier, .tower]
         #expect(Set(StationAsset.rooms) == gallery)
         for theme in gallery {
             policy.pinned[key] = theme.rawValue
