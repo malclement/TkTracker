@@ -12,7 +12,7 @@ original session.
   preview shows up to six people. Its counts include everyone. Click the
   room to open the project or the session count to compare its teams and
   independent sessions.
-- **Live** opens in the Observatory. It shows confirmed requests, working
+- **Live** starts in the Observatory during work hours. It shows confirmed requests, working
   agents and people waiting for their team across the selected sources.
   If every turn has finished, the desk stays empty. Expand **Other sessions**
   to see idle, finished, interrupted or unconfirmed sessions. **Recent changes**
@@ -122,6 +122,55 @@ them across the app. **Reduce Motion** stops automatic character motion and
 camera transitions. If 3D rendering is unavailable, **Now** and **Activity**
 still show the same observations.
 
+## Choosing a room
+
+Open **Scene** and select the house near **Fit**. Choose a room to keep
+it for this project and its teams. Live has its own choice. Turn **Automatic**
+back on to follow the schedule again. Changing the room keeps the same
+people, selected session and conversation.
+
+**Size** works independently of the room choice.
+
+| Size | What changes | When Auto chooses it |
+| --- | --- | --- |
+| Compact | A smaller room around one full-size desk | Zero or one person |
+| Standard | The original floor plan | Two or three people |
+| Spacious | Adds a furnished coffee lounge or a garden terrace | Four to six people or more than one page |
+
+In Spacious, use **Side room** to switch extensions. A pinned Compact room
+uses Standard while the group needs more desks. The extra space is for
+scenery. The six-seat page limit and visit paths stay the same.
+
+### Home offices
+
+**Work hours** defaults to Monday through Friday from 09:00 until 18:00
+on the Mac's clock. At 18:00 the room switches home. Edit the start, end
+and weekdays, or disable scheduled switching. Overnight shifts count
+toward the day they start. At home, Garden Nook covers 07:00 to 18:00
+and City Loft covers the night.
+
+Private projects use a home office throughout the day in Automatic.
+TkTracker checks for a folder named `private-repositories` in the path.
+To change this for any project, use **Treat as a private project** in
+**Rooms**. This returns that project to Automatic. The choice only affects
+scenery. TkTracker never queries repository permissions. In a mixed Live
+room, selecting an agent follows their project. With no selection, the
+private rule applies when all visible agents belong to private projects.
+
+### Light and motion
+
+**Lighting** changes the look across rooms. Try Golden hour, Overcast
+or Moonlight. Adjust exposure, bounce light, shadows, light shafts and
+bloom. Use **Inspect → Beauty** to leave a diagnostic view. Automatic
+quality switches with Low Power Mode. Ultra and Cinematic use more GPU
+time for reflections and appear only when supported.
+
+The boats in Harbor rock, the fire in Lodge flickers and rain crosses
+the windows of City Loft. These are ambient details. Only the roster and
+status labels indicate session activity. Switch off **Animate décor while
+agents work** to keep just character motion. Quiet rooms stop animating.
+Reduce Motion stops both kinds of movement.
+
 ## Demo and validation
 
 Turn on **Demo** in the Workshops toolbar. Play or step through sample events,
@@ -141,21 +190,22 @@ and `swift test --filter WorkshopTests` for parsing and session lifecycle.
 
 ## Rebuilding the art
 
-RealityKit renders the bundled USDZ files with an orthographic camera. Room
-geometry, character joints, labels and hit areas share the same coordinates.
+The [Metal renderer](rendering.md) and its RealityKit fallback use the same
+Blender source and orthographic camera. Room geometry, character joints,
+labels and hit areas share the same coordinates.
 The menu and roster use portraits rendered from the same character models.
 Blender is only needed to regenerate the art. From the repository root, run
 the following with Blender on your path.
 
 ```sh
-for model in room people portraits; do
+for model in room people portraits surfaces; do
   blender -b --factory-startup --python-exit-code 1 --python "Scripts/StationArt/$model.py" || break
 done
 ```
 
 The generated files go in `Sources/TkTracker/Resources/Station3D`.
-`make app` checks that the packaged app can locate all six USDZ assets
-and the portrait strip.
+`make app` checks for the 13 USDZ files, their Metal geometry, the 11
+lighting atlases, the shader source and the portrait strip in the bundle.
 
 Use `--global` for the project overview or `--global --follow --island 0` for
 a project’s teams and sessions. Use `--team api --moment 6.4` for a desk
